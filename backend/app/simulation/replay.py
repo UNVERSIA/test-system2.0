@@ -1,0 +1,278 @@
+from __future__ import annotations
+
+import copy
+import threading
+import time
+import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from app.data_ingestion.schemas import NormalizedRecord, QualityReport, ReplaySessionResponse
+
+from .methane import risk_level
+from .schemas import (
+    AlarmState, DataMode, EquipmentState, EquipmentStatus, HistoryPoint,
+    PlantConfig, PlantState, QualityStatus, SensorState, UnitDetailResponse, UnitState,
+)
+
+
+WATER_TAGS = {"DO", "ORP", "pH", "temperature", "COD", "NH3N", "TN", "TP", "SS"}
+DISPLAY_TAGS = ["flow", "level", *WATER_TAGS, "methane", "ch4_concentration", "gas_flow", "ventilation_flow", "gas_temperature", "gas_pressure"]
+TAG_NAMES = {
+    "flow": "流量", "level": "液位", "DO": "溶解氧", "ORP": "ORP", "pH": "pH", "temperature": "温度",
+    "COD": "COD", "NH3N": "氨氮", "TN": "TN", "TP": "TP", "SS": "SS", "methane": "甲烷",
+    "ch4_concentration": "TDLAS甲烷浓度", "gas_flow": "气体流量", "ventilation_flow": "通风流量",
+    "gas_temperature": "气体温度", "gas_pressure": "气体压力", "blower_status": "风机状态",
+    "blower_frequency": "风机频率", "blower_power": "风机功率", "blower_airflow": "风机风量",
+    "pump_status": "泵状态", "pump_frequency": "泵频率", "pump_power": "泵功率", "pump_flow": "泵流量",
+    "reflux_flow": "回流量", "dosing": "加药量", "sludge_wasting": "污泥排放量",
+}
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+    return value
+
+
+class ReplayEngine:
+    """Offline uploaded-data player. No DEMO state is read or used as a fallback."""
+
+    def __init__(self, config: PlantConfig, import_id: str, records: list[NormalizedRecord], report: QualityReport, start: datetime | None = None, end: datetime | None = None):
+        self._lock = threading.RLock()
+        self.config = config
+        self.import_id = import_id
+        self.session_id = uuid.uuid4().hex[:16]
+        self.report = report
+        start, end = _aware(start), _aware(end)
+        filtered = [item for item in records if (start is None or item.timestamp >= start) and (end is None or item.timestamp <= end)]
+        if not filtered:
+            raise ValueError("所选时间范围内没有标准化记录")
+        self.records = sorted(filtered, key=lambda item: (item.timestamp, item.source_row, item.unit_id, item.standard_tag))
+        self.timestamps = sorted({item.timestamp for item in self.records})
+        self._by_timestamp: dict[datetime, list[NormalizedRecord]] = {}
+        for item in self.records:
+            self._by_timestamp.setdefault(item.timestamp, []).append(item)
+        self.range_start, self.range_end = self.timestamps[0], self.timestamps[-1]
+        self.anomaly_timestamps = [item for item in report.replay_anomaly_timestamps if self.range_start <= item <= self.range_end]
+        self._tags_by_unit: dict[str, set[str]] = {unit.id: set() for unit in config.units}
+        for item in self.records:
+            if item.unit_id not in self._tags_by_unit:
+                raise ValueError(f"标准化记录包含配置外工艺单元：{item.unit_id}")
+            self._tags_by_unit[item.unit_id].add(item.standard_tag)
+        self.index = 0
+        self.running = False
+        self.speed = 1.0
+        self.last_wall_time: float | None = None
+        self.units: dict[str, UnitState] = {}
+        self.alarms: list[AlarmState] = []
+        self.events: list[AlarmState] = []
+        self._latest: dict[tuple[str, str], NormalizedRecord] = {}
+        self.history_by_unit: dict[str, list[HistoryPoint]] = {unit.id: [] for unit in config.units}
+        self._rebuild(0)
+
+    def _blank_units(self) -> dict[str, UnitState]:
+        result: dict[str, UnitState] = {}
+        for unit in self.config.units:
+            equipment = [EquipmentState(id=item.id, name=item.name, type=item.type, status=EquipmentStatus.UNKNOWN, mode="manual", parameter_value=None, parameter_unit=item.parameter_unit, power_kw=None, energy_kwh=None) for item in unit.equipment]
+            availability = {tag: "no_record" if tag in self._tags_by_unit[unit.id] else "no_sensor" for tag in DISPLAY_TAGS}
+            result[unit.id] = UnitState(
+                unit_id=unit.id, name=unit.name, status="unknown", level_pct=None, volume_m3=None,
+                inflow_m3_d=None, outflow_m3_d=None, water_quality={}, methane_mg_l=None,
+                methane_risk="unknown", sensors=[], equipment=equipment, alarms=[],
+                data_quality_status=QualityStatus.PROVISIONAL, metric_availability=availability,
+            )
+        return result
+
+    @property
+    def simulation_minute(self) -> int:
+        return int((self.timestamps[self.index] - self.range_start).total_seconds() // 60)
+
+    def _apply(self, item: NormalizedRecord) -> None:
+        unit = self.units[item.unit_id]
+        self._latest[(item.unit_id, item.standard_tag)] = item
+        value: float | str | None = item.status_value if item.status_value is not None else item.value
+        unit.process_values[item.standard_tag] = value
+        unit.metric_availability[item.standard_tag] = "ok" if value is not None else "no_record"
+        if item.standard_tag == "flow":
+            unit.outflow_m3_d = item.value
+            if item.unit_id == "coarse_screen":
+                unit.inflow_m3_d = item.value
+        elif item.standard_tag == "level":
+            unit.level_pct = item.value
+        elif item.standard_tag in WATER_TAGS:
+            unit.water_quality[item.standard_tag] = item.value
+        elif item.standard_tag == "methane":
+            unit.methane_mg_l = item.value
+            unit.methane_risk = risk_level(item.value) if item.value is not None else "unknown"
+        elif item.standard_tag == "ch4_concentration":
+            unit.methane_concentration = item.value
+            unit.methane_unit = item.unit
+        if item.standard_tag in {"blower_status", "pump_status", "equipment_status"}:
+            target_type = "blower" if item.standard_tag == "blower_status" else "pump"
+            candidates = [equipment for equipment in unit.equipment if equipment.type == target_type or item.standard_tag == "equipment_status"]
+            for equipment in candidates:
+                if item.equipment_id and equipment.id != item.equipment_id:
+                    continue
+                try:
+                    equipment.status = EquipmentStatus(item.status_value or "unknown")
+                except ValueError:
+                    equipment.status = EquipmentStatus.UNKNOWN
+            if item.status_value in {"on", "off"}:
+                unit.status = "running" if item.status_value == "on" else "stopped"
+        parameter_tags = {"blower_frequency": "blower", "pump_frequency": "pump"}
+        if item.standard_tag in parameter_tags:
+            for equipment in unit.equipment:
+                if equipment.type == parameter_tags[item.standard_tag] and (not item.equipment_id or equipment.id == item.equipment_id):
+                    equipment.parameter_value = item.value
+        if item.standard_tag in {"blower_power", "pump_power"}:
+            target_type = "blower" if item.standard_tag == "blower_power" else "pump"
+            for equipment in unit.equipment:
+                if equipment.type == target_type and (not item.equipment_id or equipment.id == item.equipment_id):
+                    equipment.power_kw = item.value
+
+    def _refresh_sensors_and_alarms(self, timestamp: datetime) -> None:
+        alarms: list[AlarmState] = []
+        for unit in self.units.values():
+            sensors: list[SensorState] = []
+            for tag in sorted(self._tags_by_unit[unit.unit_id]):
+                value = unit.process_values.get(tag)
+                current = self._latest.get((unit.unit_id, tag))
+                quality = current.quality_code if current and current.timestamp == timestamp else None
+                latest = current
+                sensors.append(SensorState(id=f"upload:{unit.unit_id}:{tag}", name=TAG_NAMES.get(tag, tag), metric=tag, value=value, unit=(latest.unit or "") if latest else "", quality_status=QualityStatus.PROVISIONAL, availability="ok" if value is not None else "no_record", quality_code=quality or (latest.quality_code if latest else "UNKNOWN")))
+                if quality and quality.upper() in {"BAD", "INVALID", "FAULT"}:
+                    alarms.append(AlarmState(id=f"quality:{unit.unit_id}:{tag}", severity="warning", unit_id=unit.unit_id, message=f"{unit.name}{TAG_NAMES.get(tag, tag)}质量码为{quality}", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="核查原始质量码与仪表记录；系统未删除该值"))
+            unit.sensors = sensors
+            unit.alarms = []
+            if unit.methane_risk in {"high", "critical"}:
+                unit.alarms.append("甲烷浓度异常")
+                alarms.append(AlarmState(id=f"methane:{unit.unit_id}", severity="critical" if unit.methane_risk == "critical" else "warning", unit_id=unit.unit_id, message=f"{unit.name}甲烷上传记录为{unit.methane_mg_l:.2f} mg/L", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="现场核查；风险阈值仍为awaiting_source，不用于合规判断"))
+            for equipment in unit.equipment:
+                if equipment.status in {EquipmentStatus.FAULT, EquipmentStatus.MAINTENANCE}:
+                    unit.alarms.append(f"{equipment.name}{equipment.status.value}")
+                    alarms.append(AlarmState(id=f"equipment:{equipment.id}", severity="critical", unit_id=unit.unit_id, message=f"{equipment.name}上传状态：{equipment.status.value}", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="核查原始SCADA与现场设备"))
+        self.alarms = alarms
+        self.events.extend(copy.deepcopy(alarms))
+        self.events = self.events[-500:]
+
+    def _record_history(self, timestamp: datetime) -> None:
+        for unit_id, unit in self.units.items():
+            energies = [item.energy_kwh for item in unit.equipment if item.energy_kwh is not None]
+            point = HistoryPoint(simulation_minute=self.simulation_minute, unit_id=unit_id, timestamp=timestamp, level_pct=unit.level_pct, inflow_m3_d=unit.inflow_m3_d, outflow_m3_d=unit.outflow_m3_d, methane_mg_l=unit.methane_mg_l, cod_mg_l=unit.water_quality.get("COD"), do_mg_l=unit.water_quality.get("DO"), energy_kwh=sum(energies) if energies else None)
+            self.history_by_unit[unit_id].append(point)
+
+    def _rebuild(self, index: int) -> None:
+        self.index = max(0, min(index, len(self.timestamps) - 1))
+        self.units = self._blank_units()
+        self.alarms = []
+        self.events = []
+        self._latest = {}
+        self.history_by_unit = {unit.id: [] for unit in self.config.units}
+        for position in range(self.index + 1):
+            timestamp = self.timestamps[position]
+            self.index = position
+            for item in self._by_timestamp[timestamp]:
+                self._apply(item)
+            self._refresh_sensors_and_alarms(timestamp)
+            self._record_history(timestamp)
+
+    def _advance_realtime(self) -> None:
+        if not self.running:
+            return
+        now = time.monotonic()
+        if self.last_wall_time is None:
+            self.last_wall_time = now
+            return
+        steps = int((now - self.last_wall_time) * self.speed)
+        if steps <= 0:
+            return
+        target = min(self.index + steps, len(self.timestamps) - 1)
+        self._rebuild(target)
+        self.last_wall_time += steps / self.speed
+        if self.index >= len(self.timestamps) - 1:
+            self.running = False
+            self.last_wall_time = None
+
+    def current_state(self, advance_clock: bool = True) -> PlantState:
+        with self._lock:
+            if advance_clock:
+                self._advance_realtime()
+            timestamp = self.timestamps[self.index]
+            counts = {name: 0 for name in ("normal", "attention", "high", "critical", "unknown")}
+            for unit in self.units.values():
+                counts[unit.methane_risk] += 1
+            energies = [item.energy_kwh for unit in self.units.values() for item in unit.equipment if item.energy_kwh is not None]
+            return PlantState(
+                plant_id=self.config.plant_id, data_mode=DataMode.UPLOADED,
+                simulation_minute=self.simulation_minute, running=self.running, speed=self.speed,
+                scenario_id="uploaded_replay", units=copy.deepcopy(list(self.units.values())),
+                alarms=copy.deepcopy(self.alarms), total_inflow_m3_d=self.units["coarse_screen"].inflow_m3_d,
+                total_outflow_m3_d=self.units["effluent_area"].outflow_m3_d,
+                total_energy_kwh=sum(energies) if energies else None,
+                methane_risk_counts=counts,
+                disclaimer="UPLOADED离线回放：仅显示上传记录；缺失指标不补零、不混入DEMO值，不代表实时运行",
+                timestamp=timestamp,
+                replay={"session_id": self.session_id, "import_id": self.import_id, "start": self.range_start, "end": self.range_end, "index": self.index, "total_timestamps": len(self.timestamps), "anomaly_timestamps": self.anomaly_timestamps, "quality_grade": self.report.grade},
+                events=copy.deepcopy(self.events[-100:]),
+            )
+
+    def start(self) -> PlantState:
+        with self._lock:
+            if self.index >= len(self.timestamps) - 1:
+                self._rebuild(0)
+            self.running = True
+            self.last_wall_time = time.monotonic()
+            return self.current_state(False)
+
+    def pause(self) -> PlantState:
+        with self._lock:
+            self._advance_realtime()
+            self.running = False
+            self.last_wall_time = None
+            return self.current_state(False)
+
+    def step(self, steps: int = 1) -> PlantState:
+        with self._lock:
+            self._rebuild(self.index + steps)
+            self.last_wall_time = time.monotonic() if self.running else None
+            return self.current_state(False)
+
+    def reset(self) -> PlantState:
+        with self._lock:
+            self.running = False
+            self.last_wall_time = None
+            self._rebuild(0)
+            return self.current_state(False)
+
+    def set_speed(self, speed: float) -> PlantState:
+        with self._lock:
+            self._advance_realtime()
+            self.speed = speed
+            self.last_wall_time = time.monotonic() if self.running else None
+            return self.current_state(False)
+
+    def seek(self, timestamp: datetime | None = None, index: int | None = None) -> PlantState:
+        with self._lock:
+            if index is None:
+                if timestamp is None:
+                    raise ValueError("跳转必须提供时间戳或索引")
+                timestamp = _aware(timestamp)
+                index = min(range(len(self.timestamps)), key=lambda position: abs((self.timestamps[position] - timestamp).total_seconds()))
+            self._rebuild(index)
+            self.last_wall_time = time.monotonic() if self.running else None
+            return self.current_state(False)
+
+    def history(self, unit_id: str, limit: int = 240) -> list[HistoryPoint]:
+        if unit_id not in self.history_by_unit:
+            raise KeyError(unit_id)
+        return copy.deepcopy(self.history_by_unit[unit_id][-limit:])
+
+    def unit_detail(self, unit_id: str) -> UnitDetailResponse:
+        config = next((item for item in self.config.units if item.id == unit_id), None)
+        if not config:
+            raise KeyError(unit_id)
+        return UnitDetailResponse(config=config, state=copy.deepcopy(self.units[unit_id]), history=self.history(unit_id, 120), data_mode_notice="UPLOADED离线回放；空值表示无测点或无记录，不使用DEMO初值")
+
+    def session_info(self) -> ReplaySessionResponse:
+        return ReplaySessionResponse(session_id=self.session_id, import_id=self.import_id, start=self.range_start, end=self.range_end, record_timestamps=len(self.timestamps), anomaly_timestamps=self.anomaly_timestamps)

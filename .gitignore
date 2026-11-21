@@ -15,3 +15,10 @@ frontend/test-results/
 frontend/playwright-report/
 frontend/tsconfig.tsbuildinfo
 frontend/src/*.js
+
+# V2.1 data boundary: never commit imported plant data or derived artifacts.
+data/incoming/
+data/processed/
+data/quarantine/
+data/mappings/runtime/
+*.log

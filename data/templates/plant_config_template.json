@@ -1,0 +1,56 @@
+{
+  "plant_id": "",
+  "plant_name_alias": "",
+  "process_type": "",
+  "design_capacity_m3_d": null,
+  "data_mode": "UPLOADED",
+  "units": [
+    {
+      "id": "",
+      "name_alias": "",
+      "process_type": "",
+      "effective_volume_m3": null,
+      "parameter_source": "",
+      "trust_status": "awaiting_source"
+    }
+  ],
+  "connections": [
+    {
+      "source_unit_id": "",
+      "target_unit_id": "",
+      "medium": "water",
+      "is_reflux": false
+    }
+  ],
+  "equipment": [
+    {
+      "equipment_id": "",
+      "unit_id": "",
+      "equipment_type": "",
+      "control_range": null,
+      "parameter_source": "",
+      "trust_status": "awaiting_calibration"
+    }
+  ],
+  "sensors": [
+    {
+      "standard_tag": "",
+      "unit_id": "",
+      "equipment_id": "",
+      "metric": "",
+      "standard_unit": "",
+      "location_alias": "",
+      "indoor_outdoor": "",
+      "ventilation_condition": ""
+    }
+  ],
+  "effluent_standard": {
+    "name": "",
+    "version": "",
+    "limits": {}
+  },
+  "control_ranges": {},
+  "parameter_sources": {},
+  "parameter_trust_levels": {},
+  "notes": "仅填写已获授权且脱敏的配置；本模板不包含任何真实水厂值。"
+}

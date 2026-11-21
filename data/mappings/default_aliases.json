@@ -1,0 +1,12 @@
+{
+  "mapping_version": "v2.1.0",
+  "timestamp_aliases": ["timestamp", "time", "datetime", "日期时间", "时间戳", "时间", "日期"],
+  "unit_aliases": ["unit_id", "process_unit", "工艺单元", "所属工艺单元", "单元"],
+  "metric_aliases": ["standard_tag", "metric", "指标", "指标类型", "标准点位"],
+  "source_tag_aliases": ["source_tag", "原始点位", "点位", "测点"],
+  "value_aliases": ["value", "数值", "测量值", "值"],
+  "unit_column_aliases": ["unit", "单位", "原单位"],
+  "quality_aliases": ["quality_code", "quality", "质量码", "传感器质量码"],
+  "equipment_aliases": ["equipment_id", "设备ID", "设备编号"],
+  "timezone_aliases": ["timezone", "时区", "时间戳时区"]
+}

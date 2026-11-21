@@ -26,7 +26,8 @@ from data_simulator import DataSimulator
 from factor_database import CarbonFactorDatabase
 from optimization_engine import OptimizationEngine
 from .data_adapter import detect_and_convert_data
-from .simulation import SimulationEngine
+from .data_ingestion.routes import create_ingestion_router
+from .simulation.service import VirtualPlantService
 from .simulation.schemas import (
     ActionResponse as SimulationActionResponse,
     AlarmState as SimulationAlarmState,
@@ -78,7 +79,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 
 calculator = CarbonCalculator()
 factor_db = CarbonFactorDatabase(str(ROOT / "data" / "carbon_factors.db"))
-virtual_plant = SimulationEngine()
+virtual_plant = VirtualPlantService()
+app.include_router(create_ingestion_router(virtual_plant))
 
 
 class RecordsRequest(BaseModel):
@@ -494,6 +496,8 @@ def virtual_plant_scenario(payload: SimulationScenarioRequest):
         return {"success": True, "state": virtual_plant.load_scenario(payload.scenario_id)}
     except KeyError:
         raise HTTPException(404, "仿真场景不存在")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 @app.patch("/api/virtual-plant/units/{unit_id}/equipment/{equipment_id}", response_model=SimulationActionResponse)
@@ -508,7 +512,10 @@ def virtual_plant_equipment(unit_id: str, equipment_id: str, payload: EquipmentU
 
 @app.post("/api/virtual-plant/snapshots", response_model=SnapshotResponse)
 def virtual_plant_snapshot(payload: SnapshotRequest):
-    return {"success": True, "snapshot_id": virtual_plant.save_snapshot(payload.name)}
+    try:
+        return {"success": True, "snapshot_id": virtual_plant.save_snapshot(payload.name)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 @app.post("/api/virtual-plant/snapshots/restore", response_model=SimulationActionResponse)
@@ -517,3 +524,5 @@ def virtual_plant_snapshot_restore(payload: SnapshotRestoreRequest):
         return {"success": True, "state": virtual_plant.restore_snapshot(payload.snapshot_id)}
     except KeyError:
         raise HTTPException(404, "状态快照不存在")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))

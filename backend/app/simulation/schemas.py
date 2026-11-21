@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
@@ -25,6 +26,7 @@ class EquipmentStatus(str, Enum):
     OFF = "off"
     FAULT = "fault"
     MAINTENANCE = "maintenance"
+    UNKNOWN = "unknown"
 
 
 class EquipmentMode(str, Enum):
@@ -122,36 +124,42 @@ class EquipmentState(BaseModel):
     type: str
     status: EquipmentStatus
     mode: EquipmentMode
-    parameter_value: float
+    parameter_value: float | None
     parameter_unit: str
-    power_kw: float
-    energy_kwh: float
+    power_kw: float | None
+    energy_kwh: float | None
 
 
 class SensorState(BaseModel):
     id: str
     name: str
     metric: str
-    value: float
+    value: float | str | None
     unit: str
     quality_status: QualityStatus
+    availability: Literal["ok", "no_record", "no_sensor"] = "ok"
+    quality_code: str | None = None
 
 
 class UnitState(BaseModel):
     unit_id: str
     name: str
-    status: Literal["running", "stopped", "blocked"]
-    level_pct: float
-    volume_m3: float
-    inflow_m3_d: float
-    outflow_m3_d: float
-    water_quality: dict[str, float]
-    methane_mg_l: float
-    methane_risk: Literal["normal", "attention", "high", "critical"]
+    status: Literal["running", "stopped", "blocked", "unknown"]
+    level_pct: float | None
+    volume_m3: float | None
+    inflow_m3_d: float | None
+    outflow_m3_d: float | None
+    water_quality: dict[str, float | None]
+    methane_mg_l: float | None
+    methane_risk: Literal["normal", "attention", "high", "critical", "unknown"]
     sensors: list[SensorState]
     equipment: list[EquipmentState]
     alarms: list[str]
     data_quality_status: QualityStatus
+    methane_concentration: float | None = None
+    methane_unit: str | None = None
+    metric_availability: dict[str, Literal["ok", "no_record", "no_sensor"]] = Field(default_factory=dict)
+    process_values: dict[str, Any] = Field(default_factory=dict)
 
 
 class AlarmState(BaseModel):
@@ -161,6 +169,7 @@ class AlarmState(BaseModel):
     message: str
     simulation_minute: int
     recoverable_action: str
+    timestamp: datetime | None = None
 
 
 class PlantState(BaseModel):
@@ -172,23 +181,27 @@ class PlantState(BaseModel):
     scenario_id: str
     units: list[UnitState]
     alarms: list[AlarmState]
-    total_inflow_m3_d: float
-    total_outflow_m3_d: float
-    total_energy_kwh: float
+    total_inflow_m3_d: float | None
+    total_outflow_m3_d: float | None
+    total_energy_kwh: float | None
     methane_risk_counts: dict[str, int]
     disclaimer: str
+    timestamp: datetime | None = None
+    replay: dict[str, Any] | None = None
+    events: list[AlarmState] = Field(default_factory=list)
 
 
 class HistoryPoint(BaseModel):
     simulation_minute: int
     unit_id: str
-    level_pct: float
-    inflow_m3_d: float
-    outflow_m3_d: float
-    methane_mg_l: float
-    cod_mg_l: float
-    do_mg_l: float
-    energy_kwh: float
+    level_pct: float | None = None
+    inflow_m3_d: float | None = None
+    outflow_m3_d: float | None = None
+    methane_mg_l: float | None = None
+    cod_mg_l: float | None = None
+    do_mg_l: float | None = None
+    energy_kwh: float | None = None
+    timestamp: datetime | None = None
 
 
 class ScenarioDefinition(BaseModel):
@@ -211,8 +224,13 @@ class FormulaRecord(BaseModel):
     units: str
     scope: str
     source_type: str
+    data_source: str = "示范配置或上传记录；不代表真实水厂校准数据"
     full_source: str | None = None
+    source_name: str | None = None
+    source_version: str | None = None
     source_locator: str | None = None
+    source_url: str | None = None
+    source_section: str | None = None
     trust_status: QualityStatus
     requires_plant_calibration: bool
     implementation: str

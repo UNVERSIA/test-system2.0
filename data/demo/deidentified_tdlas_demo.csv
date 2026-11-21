@@ -1,0 +1,7 @@
+timestamp,unit_id,standard_tag,value,unit,quality_code,sensor_location,indoor_outdoor,ventilation_condition
+2025-01-01 08:00:20,odor_system,ch4_concentration,0.10,%vol,GOOD,alias-outlet-1,outdoor,forced_ventilation
+2025-01-01 08:01:20,odor_system,ch4_concentration,0.12,%vol,GOOD,alias-outlet-1,outdoor,forced_ventilation
+2025-01-01 08:02:20,odor_system,ch4_concentration,0.15,%vol,GOOD,alias-outlet-1,outdoor,forced_ventilation
+2025-01-01 08:03:20,odor_system,ch4_concentration,0.21,%vol,GOOD,alias-outlet-1,outdoor,forced_ventilation
+2025-01-01 08:04:20,odor_system,ch4_concentration,0.28,%vol,BAD,alias-outlet-1,outdoor,forced_ventilation
+2025-01-01 08:05:20,odor_system,ch4_concentration,0.36,%vol,GOOD,alias-outlet-1,outdoor,forced_ventilation
