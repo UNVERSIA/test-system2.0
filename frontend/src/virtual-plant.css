@@ -1126,4 +1126,113 @@
     padding: 5px 7px;
   }
 }
-.vp-page-tools{display:flex;justify-content:flex-end;margin:0 0 5px}.vp-page-tools button{padding:7px 11px;border:1px solid #385762;border-radius:4px;color:#b8d9dc;background:#13242c;cursor:pointer}.vp-page-tools button:hover{border-color:#61d5c6;color:#fff}
+.vp-page-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0 0 5px;
+}
+.vp-page-tools button {
+  padding: 7px 11px;
+  border: 1px solid #385762;
+  border-radius: 4px;
+  color: #b8d9dc;
+  background: #13242c;
+  cursor: pointer;
+}
+.vp-page-tools button:hover,
+.vp-page-tools button:focus-visible {
+  border-color: #61d5c6;
+  color: #e4f4f2;
+}
+.vp-replay-notice {
+  padding: 8px;
+  border: 1px solid #39515b;
+  border-radius: 4px;
+  color: #9db2ba;
+  background: #111f27;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.vp-replay-notice button,
+.vp-replay-timeline button {
+  margin-top: 8px;
+  padding: 5px 8px;
+  border: 1px solid #3a726b;
+  border-radius: 4px;
+  color: #bde8e0;
+  background: #173c38;
+  cursor: pointer;
+}
+.vp-replay-timeline input[type="range"] {
+  width: 100%;
+  margin: 9px 0 4px;
+  accent-color: #57d2c2;
+}
+.vp-replay-timeline time {
+  display: block;
+  color: #b8cdd2;
+  font-size: 10px;
+}
+.vp-replay-timeline button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mode-status b {
+  color: #74d8ca;
+  letter-spacing: 0.05em;
+}
+.unknown,
+.risk-unknown {
+  background: #71808a !important;
+}
+.unit-status.unknown {
+  border-color: #65747c;
+  color: #a7b4ba;
+}
+.vp-quality-grid > div {
+  min-width: 0;
+  padding: 5px 2px;
+  border: 1px solid #263c47;
+  border-radius: 3px;
+  color: #8199a3;
+  background: #102029;
+}
+.vp-quality-grid > div.availability-no_sensor,
+.vp-quality-grid > div.availability-no_record {
+  border-style: dashed;
+  background: #151e24;
+}
+.vp-quality-grid > div.availability-no_sensor b,
+.vp-quality-grid > div.availability-no_record b {
+  color: #8b9aa1;
+  font-size: 8px;
+}
+.vp-equipment-row.status-unknown span i {
+  background: #71808a;
+}
+.topology-node.risk-unknown circle {
+  fill: #71808a;
+}
+.topology-node.risk-unknown rect {
+  stroke-dasharray: 3 2;
+}
+.formula-source-link {
+  grid-column: 2;
+}
+.formula-source-link a {
+  color: #72cfc3;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #72d8ca;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-unit-label.risk-critical,
+  .topology-node.alarm rect {
+    animation: none;
+  }
+}

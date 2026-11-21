@@ -44,6 +44,7 @@ const riskColors = {
   attention: 0xe3bd63,
   high: 0xe58542,
   critical: 0xef4f5f,
+  unknown: 0x71808a,
 };
 
 function material(color: string | number, metalness = 0.25) {
@@ -436,11 +437,14 @@ function updateVisualState() {
     const water = waterSurfaces.get(unit.unit_id);
     const cfg = store.config?.units.find((item) => item.id === unit.unit_id);
     if (water && cfg) {
-      const base =
-        cfg.visual_layout.structure === "channel"
-          ? 0.38
-          : cfg.visual_layout.size[1];
-      water.position.y = base * Math.max(0.28, unit.level_pct / 100);
+      water.visible = unit.level_pct !== null && unit.level_pct !== undefined;
+      if (water.visible) {
+        const base =
+          cfg.visual_layout.structure === "channel"
+            ? 0.38
+            : cfg.visual_layout.size[1];
+        water.position.y = base * Math.max(0.28, unit.level_pct! / 100);
+      }
     }
   });
   state.units

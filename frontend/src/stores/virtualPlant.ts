@@ -3,7 +3,8 @@ import { defineStore } from "pinia";
 import { api } from "../api";
 
 export type DataMode = "DEMO" | "UPLOADED" | "LIVE";
-export type EquipmentStatus = "on" | "off" | "fault" | "maintenance";
+export type EquipmentStatus = "on" | "off" | "fault" | "maintenance" | "unknown";
+export type Availability = "ok" | "no_record" | "no_sensor";
 export type Medium = "water" | "sludge" | "air";
 export interface SensorConfig {
   id: string;
@@ -75,34 +76,40 @@ export interface EquipmentState {
   type: string;
   status: EquipmentStatus;
   mode: "auto" | "manual";
-  parameter_value: number;
+  parameter_value: number | null;
   parameter_unit: string;
-  power_kw: number;
-  energy_kwh: number;
+  power_kw: number | null;
+  energy_kwh: number | null;
 }
 export interface SensorState {
   id: string;
   name: string;
   metric: string;
-  value: number;
+  value: number | string | null;
   unit: string;
   quality_status: string;
+  availability: Availability;
+  quality_code: string | null;
 }
 export interface UnitState {
   unit_id: string;
   name: string;
-  status: "running" | "stopped" | "blocked";
-  level_pct: number;
-  volume_m3: number;
-  inflow_m3_d: number;
-  outflow_m3_d: number;
-  water_quality: Record<string, number>;
-  methane_mg_l: number;
-  methane_risk: "normal" | "attention" | "high" | "critical";
+  status: "running" | "stopped" | "blocked" | "unknown";
+  level_pct: number | null;
+  volume_m3: number | null;
+  inflow_m3_d: number | null;
+  outflow_m3_d: number | null;
+  water_quality: Record<string, number | null>;
+  methane_mg_l: number | null;
+  methane_risk: "normal" | "attention" | "high" | "critical" | "unknown";
   sensors: SensorState[];
   equipment: EquipmentState[];
   alarms: string[];
   data_quality_status: string;
+  methane_concentration: number | null;
+  methane_unit: string | null;
+  metric_availability: Record<string, Availability>;
+  process_values: Record<string, number | string | null>;
 }
 export interface AlarmState {
   id: string;
@@ -111,6 +118,17 @@ export interface AlarmState {
   message: string;
   simulation_minute: number;
   recoverable_action: string;
+  timestamp: string | null;
+}
+export interface ReplayState {
+  session_id: string;
+  import_id: string;
+  start: string;
+  end: string;
+  index: number;
+  total_timestamps: number;
+  anomaly_timestamps: string[];
+  quality_grade: string;
 }
 export interface PlantState {
   plant_id: string;
@@ -121,22 +139,26 @@ export interface PlantState {
   scenario_id: string;
   units: UnitState[];
   alarms: AlarmState[];
-  total_inflow_m3_d: number;
-  total_outflow_m3_d: number;
-  total_energy_kwh: number;
+  total_inflow_m3_d: number | null;
+  total_outflow_m3_d: number | null;
+  total_energy_kwh: number | null;
   methane_risk_counts: Record<string, number>;
   disclaimer: string;
+  timestamp: string | null;
+  replay: ReplayState | null;
+  events: AlarmState[];
 }
 export interface HistoryPoint {
   simulation_minute: number;
   unit_id: string;
-  level_pct: number;
-  inflow_m3_d: number;
-  outflow_m3_d: number;
-  methane_mg_l: number;
-  cod_mg_l: number;
-  do_mg_l: number;
-  energy_kwh: number;
+  level_pct: number | null;
+  inflow_m3_d: number | null;
+  outflow_m3_d: number | null;
+  methane_mg_l: number | null;
+  cod_mg_l: number | null;
+  do_mg_l: number | null;
+  energy_kwh: number | null;
+  timestamp: string | null;
 }
 export interface Scenario {
   scenario_id: string;
@@ -159,6 +181,11 @@ export interface Formula {
   source_type: string;
   full_source: string | null;
   source_locator: string | null;
+  data_source: string | null;
+  source_name: string | null;
+  source_version: string | null;
+  source_url: string | null;
+  source_section: string | null;
   trust_status: string;
   requires_plant_calibration: boolean;
   implementation: string;
@@ -293,6 +320,23 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
   const setSpeed = (speed: number) => act("speed", { speed });
   const loadScenario = (scenario_id: string) =>
     act("scenario", { scenario_id });
+  async function replayAct(path: string, payload: unknown = {}) {
+    if (actionPending.value) return;
+    actionPending.value = true;
+    error.value = "";
+    try {
+      const response = await api.post(`/virtual-plant/ingestion/replay/${path}`, payload);
+      applyState(response.data.state);
+      config.value = (await api.get("/virtual-plant/config")).data;
+      await refreshHistory();
+    } catch {
+      error.value = "回放操作失败，请检查会话与后端状态";
+    } finally {
+      actionPending.value = false;
+    }
+  }
+  const seekReplay = (target: number | string) => replayAct("seek", typeof target === "number" ? { index: target } : { timestamp: target });
+  const switchDemo = () => replayAct("close");
   async function updateEquipment(update: {
     status?: EquipmentStatus;
     mode?: "auto" | "manual";
@@ -373,6 +417,8 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     reset,
     setSpeed,
     loadScenario,
+    seekReplay,
+    switchDemo,
     updateEquipment,
     selectUnit,
     selectEquipment,

@@ -20,20 +20,24 @@ const isVirtualPlant = computed(
   () => route.path === "/3d" || route.path === "/process",
 );
 const plantClock = computed(() => {
+  if (plant.state?.data_mode === "UPLOADED" && plant.state.timestamp) {
+    return new Date(plant.state.timestamp).toLocaleTimeString("zh-CN", { hour12: false });
+  }
   const minute = plant.state?.simulation_minute || 0;
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 });
 const pages = [
   { title: "3D水厂仿真", path: "/3d", glyph: "01" },
   { title: "工艺流程仿真", path: "/process", glyph: "02" },
-  { title: "甲烷足迹追踪", path: "/footprint", glyph: "03" },
-  { title: "甲烷账户管理", path: "/account", glyph: "04" },
-  { title: "优化与决策", path: "/optimization", glyph: "05" },
-  { title: "甲烷排放预测", path: "/prediction", glyph: "06" },
-  { title: "减排技术分析", path: "/technology", glyph: "07" },
-  { title: "因子库管理", path: "/factors", glyph: "08" },
-  { title: "数字人助手", path: "/assistant", glyph: "09" },
-  { title: "AI实验室·污水处理闯关", path: "/game", glyph: "10" },
+  { title: "数据接入", path: "/data-ingestion", glyph: "03" },
+  { title: "甲烷足迹追踪", path: "/footprint", glyph: "04" },
+  { title: "甲烷账户管理", path: "/account", glyph: "05" },
+  { title: "优化与决策", path: "/optimization", glyph: "06" },
+  { title: "甲烷排放预测", path: "/prediction", glyph: "07" },
+  { title: "减排技术分析", path: "/technology", glyph: "08" },
+  { title: "因子库管理", path: "/factors", glyph: "09" },
+  { title: "数字人助手", path: "/assistant", glyph: "10" },
+  { title: "AI实验室·污水处理闯关", path: "/game", glyph: "11" },
 ];
 const currentPage = computed(
   () => pages.find((page) => page.path === route.path)?.title || "3D水厂仿真",

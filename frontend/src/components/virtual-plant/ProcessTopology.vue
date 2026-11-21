@@ -107,7 +107,7 @@ function state(unitId: string) {
         :key="unit.id"
         class="topology-node"
         :class="[
-          `risk-${state(unit.id)?.methane_risk || 'normal'}`,
+          `risk-${state(unit.id)?.methane_risk || 'unknown'}`,
           {
             selected: store.selectedUnitId === unit.id,
             alarm: state(unit.id)?.alarms.length,

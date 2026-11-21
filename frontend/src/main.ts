@@ -4,12 +4,15 @@ import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
 import VirtualPlantPage from "./views/VirtualPlantPage.vue";
 import VirtualProcessPage from "./views/VirtualProcessPage.vue";
+import DataIngestionPage from "./views/DataIngestionPage.vue";
 import "./style.css";
 import "./virtual-plant.css";
+import "./data-ingestion.css";
 
 const pages = [
   ["3D水厂仿真", "3d"],
   ["工艺流程仿真", "process"],
+  ["数据接入", "data-ingestion"],
   ["甲烷足迹追踪", "footprint"],
   ["甲烷账户管理", "account"],
   ["优化与决策", "optimization"],
@@ -28,7 +31,9 @@ const router = createRouter({
         ? VirtualPlantPage
         : path === "process"
           ? VirtualProcessPage
-          : () => import("./views/ParityPage.vue"),
+          : path === "data-ingestion"
+            ? DataIngestionPage
+            : () => import("./views/ParityPage.vue"),
     meta: { title, path },
   })),
 });

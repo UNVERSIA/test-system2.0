@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import VirtualPlantScene from "../components/virtual-plant/VirtualPlantScene.vue";
 import ProcessTopology from "../components/virtual-plant/ProcessTopology.vue";
 import UnitTrendChart from "../components/virtual-plant/UnitTrendChart.vue";
 import FormulaRegistry from "../components/virtual-plant/FormulaRegistry.vue";
-import {
-  useVirtualPlantStore,
-  type EquipmentStatus,
-} from "../stores/virtualPlant";
+import { useVirtualPlantStore, type Availability, type EquipmentStatus } from "../stores/virtualPlant";
 
+const router = useRouter();
 const store = useVirtualPlantStore();
 const scene = ref<InstanceType<typeof VirtualPlantScene> | null>(null);
 const showFormula = ref(false);
@@ -16,47 +15,62 @@ const activeBottom = ref<"trend" | "topology" | "alarms">("trend");
 const equipmentValue = ref(0);
 const equipmentStatus = ref<EquipmentStatus>("on");
 const equipmentMode = ref<"auto" | "manual">("auto");
+const isUploaded = computed(() => store.state?.data_mode === "UPLOADED");
 const simulationClock = computed(() => {
   const minute = store.state?.simulation_minute || 0;
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 });
+const actualClock = computed(() => store.state?.timestamp ? new Date(store.state.timestamp).toLocaleString("zh-CN", { hour12: false }) : "");
 const alarmCount = computed(() => store.state?.alarms.length || 0);
-const waterBalanceDelta = computed(() =>
-  Math.abs(
-    (store.state?.total_inflow_m3_d || 0) -
-      (store.state?.total_outflow_m3_d || 0),
-  ),
-);
+const eventLog = computed(() => isUploaded.value ? (store.state?.events || []) : (store.state?.alarms || []));
+const waterBalanceDelta = computed(() => {
+  const input = store.state?.total_inflow_m3_d;
+  const output = store.state?.total_outflow_m3_d;
+  return input === null || input === undefined || output === null || output === undefined ? null : Math.abs(input - output);
+});
+const replayProgress = computed(() => {
+  const replay = store.state?.replay;
+  return replay ? Math.round(replay.index / Math.max(replay.total_timestamps - 1, 1) * 100) : 0;
+});
 const qualityItems = computed(() => {
-  const q = store.selectedUnit?.water_quality || {};
+  const unit = store.selectedUnit;
+  const q = unit?.water_quality || {};
+  const availability = (metric: string): Availability => unit?.metric_availability?.[metric] || (isUploaded.value ? "no_sensor" : "ok");
   return [
-    ["COD", q.COD, "mg/L"],
-    ["氨氮", q.NH3N, "mg/L"],
-    ["TN", q.TN, "mg/L"],
-    ["TP", q.TP, "mg/L"],
-    ["SS", q.SS, "mg/L"],
-    ["DO", q.DO, "mg/L"],
-    ["pH", q.pH, ""],
-    ["温度", q.temperature, "°C"],
+    { label: "COD", metric: "COD", value: q.COD, unit: "mg/L", availability: availability("COD") },
+    { label: "氨氮", metric: "NH3N", value: q.NH3N, unit: "mg/L", availability: availability("NH3N") },
+    { label: "TN", metric: "TN", value: q.TN, unit: "mg/L", availability: availability("TN") },
+    { label: "TP", metric: "TP", value: q.TP, unit: "mg/L", availability: availability("TP") },
+    { label: "SS", metric: "SS", value: q.SS, unit: "mg/L", availability: availability("SS") },
+    { label: "DO", metric: "DO", value: q.DO, unit: "mg/L", availability: availability("DO") },
+    { label: "pH", metric: "pH", value: q.pH, unit: "", availability: availability("pH") },
+    { label: "温度", metric: "temperature", value: q.temperature, unit: "°C", availability: availability("temperature") },
   ];
 });
-watch(
-  () => store.selectedEquipment,
-  (item) => {
-    if (item) {
-      equipmentValue.value = item.parameter_value;
-      equipmentStatus.value = item.status;
-      equipmentMode.value = item.mode;
-    }
-  },
-  { immediate: true },
-);
+function formatValue(value: number | null | undefined, digits = 0, availability: Availability = "no_record") {
+  if (value === null || value === undefined || Number.isNaN(value)) return availability === "no_sensor" ? "无测点" : "无记录";
+  return value.toFixed(digits);
+}
+function seekTimeline(event: Event) {
+  void store.seekReplay(Number((event.target as HTMLInputElement).value));
+}
+function jumpAnomaly() {
+  const replay = store.state?.replay;
+  if (!replay?.anomaly_timestamps.length) return;
+  const current = store.state?.timestamp || "";
+  const next = replay.anomaly_timestamps.find(timestamp => timestamp > current) || replay.anomaly_timestamps[0];
+  void store.seekReplay(next);
+}
+watch(() => store.selectedEquipment, (item) => {
+  if (item) {
+    equipmentValue.value = item.parameter_value ?? 0;
+    equipmentStatus.value = item.status;
+    equipmentMode.value = item.mode;
+  }
+}, { immediate: true });
 async function applyEquipment() {
-  await store.updateEquipment({
-    parameter_value: equipmentValue.value,
-    status: equipmentStatus.value,
-    mode: equipmentMode.value,
-  });
+  if (isUploaded.value) return;
+  await store.updateEquipment({ parameter_value: equipmentValue.value, status: equipmentStatus.value, mode: equipmentMode.value });
 }
 onMounted(async () => {
   await store.initialize();
@@ -69,30 +83,32 @@ onUnmounted(() => store.stopPolling());
 <template>
   <section class="vp-page" data-testid="virtual-plant-workbench">
     <div v-if="store.loading" class="vp-loading">
-      正在装载示范水厂配置与仿真状态…
+      正在装载水厂配置与{{ isUploaded ? "上传数据回放" : "示范仿真" }}状态…
     </div>
-    <template v-else-if="store.config && store.state"
-      ><div class="vp-page-tools">
+    <template v-else-if="store.config && store.state">
+      <div class="vp-page-tools">
+        <button @click="router.push('/data-ingestion')">数据接入</button>
         <button @click="showFormula = true">查看公式可信度</button>
       </div>
       <header class="vp-commandbar">
         <div class="vp-command-title">
-          <span class="section-kicker">VIRTUAL PLANT V1</span>
+          <span class="section-kicker">VIRTUAL PLANT V2.1 · {{ store.state.data_mode }}</span>
           <h2>{{ store.config.plant_name }}</h2>
         </div>
         <div class="vp-live-status">
-          <div>
-            <small>仿真时间</small><b>{{ simulationClock }}</b>
+          <div class="mode-status">
+            <small>数据模式</small><b data-testid="current-data-mode">{{ store.state.data_mode }}</b>
           </div>
           <div>
-            <small>运行状态</small
-            ><b :class="store.state.running ? 'running' : 'paused'">{{
-              store.state.running ? "运行中" : "已暂停"
-            }}</b>
+            <small>{{ isUploaded ? "记录时间" : "仿真时间" }}</small>
+            <b data-testid="plant-clock">{{ isUploaded ? actualClock : simulationClock }}</b>
           </div>
           <div>
-            <small>告警</small
-            ><b :class="{ danger: alarmCount }">{{ alarmCount }}</b>
+            <small>运行状态</small>
+            <b :class="store.state.running ? 'running' : 'paused'">{{ store.state.running ? "运行中" : "已暂停" }}</b>
+          </div>
+          <div>
+            <small>告警</small><b :class="{ danger: alarmCount }">{{ alarmCount }}</b>
           </div>
         </div>
       </header>
@@ -100,309 +116,151 @@ onUnmounted(() => store.stopPolling());
         <aside class="vp-control-panel">
           <section>
             <div class="vp-panel-title">
-              <span>场景控制</span><em>{{ store.scenario?.status }}</em>
+              <span>{{ isUploaded ? "离线回放控制" : "场景控制" }}</span>
+              <em>{{ isUploaded ? `质量 ${store.state.replay?.quality_grade || "--"}` : store.scenario?.status }}</em>
             </div>
-            <label class="vp-field"
-              >示范场景<select
-                :value="store.state.scenario_id"
-                @change="
-                  store.loadScenario(($event.target as HTMLSelectElement).value)
-                "
-              >
-                <option
-                  v-for="item in store.scenarios"
-                  :key="item.scenario_id"
-                  :value="item.scenario_id"
-                >
-                  {{ item.name }}
-                </option>
-              </select></label
-            >
-            <p class="vp-hint">{{ store.scenario?.description }}</p>
+            <template v-if="!isUploaded">
+              <label class="vp-field">示范场景
+                <select :value="store.state.scenario_id" @change="store.loadScenario(($event.target as HTMLSelectElement).value)">
+                  <option v-for="item in store.scenarios" :key="item.scenario_id" :value="item.scenario_id">{{ item.name }}</option>
+                </select>
+              </label>
+              <p class="vp-hint">{{ store.scenario?.description }}</p>
+            </template>
+            <div v-else class="vp-replay-notice">
+              上传数据只读回放，不运行示范场景、动力学模型或设备控制。
+              <button @click="store.switchDemo">切回 DEMO</button>
+            </div>
             <div class="vp-control-buttons">
-              <button
-                class="primary"
-                :disabled="store.state.running"
-                @click="store.start"
-              >
-                启动</button
-              ><button :disabled="!store.state.running" @click="store.pause">
-                暂停</button
-              ><button :disabled="store.state.running" @click="store.step(1)">
-                单步</button
-              ><button @click="store.reset">重置</button>
+              <button class="primary" :disabled="store.state.running" @click="store.start">启动</button>
+              <button :disabled="!store.state.running" @click="store.pause">暂停</button>
+              <button :disabled="store.state.running" @click="store.step(1)">单步</button>
+              <button @click="store.reset">重置</button>
             </div>
           </section>
           <section>
             <div class="vp-panel-title">
-              <span>仿真速度</span><em>{{ store.state.speed }}×</em>
+              <span>{{ isUploaded ? "回放速度" : "仿真速度" }}</span><em>{{ store.state.speed }}×</em>
             </div>
             <div class="vp-speed-options">
-              <button
-                v-for="speed in [0.25, 1, 5, 15, 60]"
-                :key="speed"
-                :class="{ active: store.state.speed === speed }"
-                @click="store.setSpeed(speed)"
-              >
-                {{ speed }}×
-              </button>
+              <button v-for="speed in [0.25, 1, 5, 15, 60]" :key="speed" :class="{ active: store.state.speed === speed }" @click="store.setSpeed(speed)">{{ speed }}×</button>
             </div>
-            <div class="vp-timeline">
-              <div>
-                <span>00:00</span><strong>{{ simulationClock }}</strong>
-              </div>
-              <div class="timeline-track">
-                <i
-                  :style="{
-                    width: `${Math.min(100, (store.state.simulation_minute % 120) / 1.2)}%`,
-                  }"
-                />
-              </div>
+            <div v-if="isUploaded && store.state.replay" class="vp-timeline vp-replay-timeline">
+              <div><span>记录 {{ store.state.replay.index + 1 }} / {{ store.state.replay.total_timestamps }}</span><strong>{{ replayProgress }}%</strong></div>
+              <input
+                data-testid="replay-timeline"
+                type="range"
+                min="0"
+                :max="(store.state.replay.total_timestamps || 1) - 1"
+                :value="store.state.replay.index || 0"
+                :aria-label="`回放位置，共 ${store.state.replay.total_timestamps} 条记录`"
+                @change="seekTimeline"
+              />
+              <time>{{ actualClock }}</time>
+              <button :disabled="!store.state.replay.anomaly_timestamps.length" @click="jumpAnomaly">跳转异常</button>
+              <small>仅按原始时间戳重建记录；缺测保持为空，不自动插值。</small>
+            </div>
+            <div v-else class="vp-timeline">
+              <div><span>00:00</span><strong>{{ simulationClock }}</strong></div>
+              <div class="timeline-track"><i :style="{ width: `${Math.min(100, (store.state.simulation_minute % 120) / 1.2)}%` }" /></div>
               <small>统一工艺时间步：1分钟；浏览器帧率不参与工艺计算</small>
             </div>
           </section>
           <section>
             <div class="vp-panel-title"><span>图层与动画</span></div>
-            <label class="vp-switch"
-              ><input
-                v-model="store.showLabels"
-                type="checkbox"
-              /><i />中文标签</label
-            ><label class="vp-switch"
-              ><input
-                v-model="store.showPipelines"
-                type="checkbox"
-              /><i />水/泥/气管线</label
-            ><label class="vp-switch"
-              ><input
-                v-model="store.animationEnabled"
-                type="checkbox"
-              /><i />水流与设备动画</label
-            ><label class="vp-switch"
-              ><input
-                v-model="store.autoCruise"
-                type="checkbox"
-              /><i />自动巡航</label
-            >
+            <label class="vp-switch"><input v-model="store.showLabels" type="checkbox" /><i />中文标签</label>
+            <label class="vp-switch"><input v-model="store.showPipelines" type="checkbox" /><i />水/泥/气管线</label>
+            <label class="vp-switch"><input v-model="store.animationEnabled" type="checkbox" /><i />水流与设备动画</label>
+            <label class="vp-switch"><input v-model="store.autoCruise" type="checkbox" /><i />自动巡航</label>
           </section>
           <section>
             <div class="vp-panel-title"><span>视图</span></div>
             <div class="vp-view-buttons">
-              <button @click="scene?.resetView()">重置视角</button
-              ><button @click="scene?.topView()">顶视图</button
-              ><button @click="scene?.birdView()">鸟瞰图</button>
+              <button @click="scene?.resetView()">重置视角</button><button @click="scene?.topView()">顶视图</button><button @click="scene?.birdView()">鸟瞰图</button>
             </div>
             <p class="vp-hint">左键旋转 · 滚轮缩放 · 右键平移</p>
           </section>
         </aside>
         <main class="vp-stage">
           <div class="vp-kpis">
-            <div>
-              <small>进水流量</small
-              ><strong>{{ store.state.total_inflow_m3_d.toFixed(0) }}</strong
-              ><span>m³/d</span>
-            </div>
-            <div>
-              <small>出水流量</small
-              ><strong>{{ store.state.total_outflow_m3_d.toFixed(0) }}</strong
-              ><span>m³/d</span>
-            </div>
-            <div>
-              <small>储量变化指示</small
-              ><strong>{{ waterBalanceDelta.toFixed(0) }}</strong
-              ><span>m³/d</span>
-            </div>
-            <div>
-              <small>累计示范能耗</small
-              ><strong>{{ store.state.total_energy_kwh.toFixed(1) }}</strong
-              ><span>kWh</span>
-            </div>
+            <div><small>进水流量</small><strong>{{ formatValue(store.state.total_inflow_m3_d) }}</strong><span>m³/d</span></div>
+            <div><small>出水流量</small><strong>{{ formatValue(store.state.total_outflow_m3_d) }}</strong><span>m³/d</span></div>
+            <div><small>储量变化指示</small><strong>{{ formatValue(waterBalanceDelta) }}</strong><span>m³/d</span></div>
+            <div><small>{{ isUploaded ? "累计记录能耗" : "累计示范能耗" }}</small><strong>{{ formatValue(store.state.total_energy_kwh, 1) }}</strong><span>kWh</span></div>
           </div>
           <VirtualPlantScene ref="scene" />
         </main>
         <aside class="vp-detail-panel">
-          <div class="vp-panel-title">
-            <span>对象详情</span
-            ><em>{{ store.selectedUnit?.data_quality_status }}</em>
-          </div>
-          <template v-if="store.selectedUnit && store.selectedConfig"
-            ><div class="vp-object-heading">
+          <div class="vp-panel-title"><span>对象详情</span><em>{{ store.selectedUnit?.data_quality_status }}</em></div>
+          <template v-if="store.selectedUnit && store.selectedConfig">
+            <div class="vp-object-heading">
               <div>
-                <span
-                  :class="`risk-dot risk-${store.selectedUnit.methane_risk}`"
-                />
-                <div>
-                  <h3>{{ store.selectedUnit.name }}</h3>
-                  <p>
-                    {{ store.selectedConfig.area }} ·
-                    {{ store.selectedConfig.process_type }}
-                  </p>
-                </div>
+                <span :class="`risk-dot risk-${store.selectedUnit.methane_risk}`" />
+                <div><h3>{{ store.selectedUnit.name }}</h3><p>{{ store.selectedConfig.area }} · {{ store.selectedConfig.process_type }}</p></div>
               </div>
-              <span :class="`unit-status ${store.selectedUnit.status}`">{{
-                store.selectedUnit.status
-              }}</span>
+              <span :class="`unit-status ${store.selectedUnit.status}`">{{ store.selectedUnit.status }}</span>
             </div>
             <div class="vp-detail-stats">
-              <div>
-                <small>液位</small
-                ><strong>{{ store.selectedUnit.level_pct.toFixed(1) }}%</strong>
-              </div>
-              <div>
-                <small>有效容积</small
-                ><strong
-                  >{{ store.selectedConfig.effective_volume_m3 }} m³</strong
-                >
-              </div>
-              <div>
-                <small>出流</small
-                ><strong
-                  >{{ store.selectedUnit.outflow_m3_d.toFixed(0) }} m³/d</strong
-                >
-              </div>
-              <div>
-                <small>甲烷示范值</small
-                ><strong
-                  >{{ store.selectedUnit.methane_mg_l.toFixed(2) }} mg/L</strong
-                >
-              </div>
+              <div><small>液位</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level_pct) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
+              <div><small>有效容积</small><strong>{{ store.selectedConfig.effective_volume_m3 }} m³</strong></div>
+              <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
+              <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane_mg_l) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
             <section class="vp-detail-section">
               <h4>当前测点</h4>
               <div class="vp-quality-grid">
-                <button v-for="item in qualityItems" :key="String(item[0])">
-                  <span>{{ item[0] }}</span
-                  ><b>{{ Number(item[1] || 0).toFixed(2) }}</b
-                  ><small>{{ item[2] }}</small>
-                </button>
+                <div v-for="item in qualityItems" :key="item.metric" :data-testid="`quality-${item.metric}`" :class="`availability-${item.availability}`">
+                  <span>{{ item.label }}</span><b>{{ formatValue(item.value, 2, item.availability) }}</b><small>{{ item.unit }}</small>
+                </div>
               </div>
-              <button
-                v-for="sensor in store.selectedUnit.sensors"
-                :key="sensor.id"
-                class="vp-sensor-row"
-                :class="{ selected: store.selectedSensorId === sensor.id }"
-                @click="
-                  store.selectSensor(store.selectedUnit!.unit_id, sensor.id)
-                "
-              >
-                <span>{{ sensor.name }}</span
-                ><b>{{ sensor.value }} {{ sensor.unit }}</b
-                ><em>{{ sensor.quality_status }}</em>
+              <button v-for="sensor in store.selectedUnit.sensors" :key="sensor.id" class="vp-sensor-row" :class="{ selected: store.selectedSensorId === sensor.id }" @click="store.selectSensor(store.selectedUnit!.unit_id, sensor.id)">
+                <span>{{ sensor.name }}</span>
+                <b>{{ sensor.value ?? (sensor.availability === "no_sensor" ? "无测点" : "无记录") }} {{ sensor.value === null ? "" : sensor.unit }}</b>
+                <em>{{ sensor.quality_status }}</em>
               </button>
             </section>
             <section class="vp-detail-section">
-              <h4>可调设备</h4>
-              <div v-if="!store.selectedUnit.equipment.length" class="vp-empty">
-                该单元未配置可调设备
-              </div>
-              <button
-                v-for="equipment in store.selectedUnit.equipment"
-                :key="equipment.id"
-                class="vp-equipment-row"
-                :class="[
-                  { selected: store.selectedEquipmentId === equipment.id },
-                  `status-${equipment.status}`,
-                ]"
-                @click="
-                  store.selectEquipment(
-                    store.selectedUnit!.unit_id,
-                    equipment.id,
-                  )
-                "
-              >
-                <span><i />{{ equipment.name }}</span
-                ><b
-                  >{{ equipment.status }} · {{ equipment.parameter_value
-                  }}{{ equipment.parameter_unit }}</b
-                >
+              <h4>{{ isUploaded ? "设备记录（只读）" : "可调设备" }}</h4>
+              <div v-if="!store.selectedUnit.equipment.length" class="vp-empty">该单元未配置设备</div>
+              <button v-for="equipment in store.selectedUnit.equipment" :key="equipment.id" class="vp-equipment-row" :class="[{ selected: store.selectedEquipmentId === equipment.id }, `status-${equipment.status}`]" @click="store.selectEquipment(store.selectedUnit!.unit_id, equipment.id)">
+                <span><i />{{ equipment.name }}</span>
+                <b>{{ equipment.status }} · {{ equipment.parameter_value ?? "无记录" }}{{ equipment.parameter_value === null ? "" : equipment.parameter_unit }}</b>
               </button>
-              <div
-                v-if="store.selectedEquipment && store.selectedEquipmentConfig"
-                class="vp-equipment-editor"
-              >
+              <div v-if="!isUploaded && store.selectedEquipment && store.selectedEquipmentConfig" class="vp-equipment-editor">
                 <div class="editor-row">
-                  <label
-                    >状态<select v-model="equipmentStatus">
-                      <option value="on">开启</option>
-                      <option value="off">停止</option>
-                      <option value="fault">故障</option>
-                      <option value="maintenance">维护</option>
-                    </select></label
-                  ><label
-                    >模式<select v-model="equipmentMode">
-                      <option value="auto">自动</option>
-                      <option value="manual">手动</option>
-                    </select></label
-                  >
+                  <label>状态<select v-model="equipmentStatus"><option value="on">开启</option><option value="off">停止</option><option value="fault">故障</option><option value="maintenance">维护</option></select></label>
+                  <label>模式<select v-model="equipmentMode"><option value="auto">自动</option><option value="manual">手动</option></select></label>
                 </div>
-                <label class="vp-field"
-                  >{{ store.selectedEquipmentConfig.adjustable_parameter
-                  }}<output
-                    >{{ equipmentValue
-                    }}{{ store.selectedEquipmentConfig.parameter_unit }}</output
-                  ><input
-                    v-model.number="equipmentValue"
-                    type="range"
-                    :min="store.selectedEquipmentConfig.parameter_min"
-                    :max="store.selectedEquipmentConfig.parameter_max"
-                    step="1"
-                /></label>
-                <p class="vp-trust-warning">
-                  示范关系：{{
-                    store.selectedEquipmentConfig.relationship_status
-                  }}，待具体设备性能曲线校准
-                </p>
-                <button class="primary full" @click="applyEquipment">
-                  应用设备调整
-                </button>
+                <label class="vp-field">{{ store.selectedEquipmentConfig.adjustable_parameter }}<output>{{ equipmentValue }}{{ store.selectedEquipmentConfig.parameter_unit }}</output>
+                  <input v-model.number="equipmentValue" type="range" :min="store.selectedEquipmentConfig.parameter_min" :max="store.selectedEquipmentConfig.parameter_max" step="1" />
+                </label>
+                <p class="vp-trust-warning">示范关系：{{ store.selectedEquipmentConfig.relationship_status }}，待具体设备性能曲线校准</p>
+                <button class="primary full" @click="applyEquipment">应用设备调整</button>
               </div>
+              <p v-else-if="isUploaded && store.selectedEquipment" class="vp-hint">UPLOADED 模式禁止设备写入，仅显示上传记录。</p>
             </section>
-            <section class="vp-source-card">
-              <span>参数来源</span>
-              <p>{{ store.selectedConfig.parameter_source }}</p>
-              <b>{{ store.state.disclaimer }}</b>
-            </section></template
-          >
+            <section class="vp-source-card"><span>参数来源</span><p>{{ store.selectedConfig.parameter_source }}</p><b>{{ store.state.disclaimer }}</b></section>
+          </template>
         </aside>
       </div>
       <section class="vp-bottom-panel">
         <nav>
-          <button
-            :class="{ active: activeBottom === 'trend' }"
-            @click="activeBottom = 'trend'"
-          >
-            状态趋势</button
-          ><button
-            :class="{ active: activeBottom === 'topology' }"
-            @click="activeBottom = 'topology'"
-          >
-            2D工艺拓扑</button
-          ><button
-            :class="{ active: activeBottom === 'alarms' }"
-            @click="activeBottom = 'alarms'"
-          >
-            告警与事件 <span>{{ alarmCount }}</span>
-          </button>
+          <button :class="{ active: activeBottom === 'trend' }" @click="activeBottom = 'trend'">状态趋势</button>
+          <button :class="{ active: activeBottom === 'topology' }" @click="activeBottom = 'topology'">2D工艺拓扑</button>
+          <button :class="{ active: activeBottom === 'alarms' }" @click="activeBottom = 'alarms'">告警与事件 <span>{{ alarmCount }}</span></button>
         </nav>
-        <UnitTrendChart v-if="activeBottom === 'trend'" /><ProcessTopology
-          v-else-if="activeBottom === 'topology'"
-        />
+        <UnitTrendChart v-if="activeBottom === 'trend'" />
+        <ProcessTopology v-else-if="activeBottom === 'topology'" />
         <div v-else class="vp-alarm-log">
-          <div v-if="!store.state.alarms.length" class="vp-empty good">
-            当前无活动告警
-          </div>
-          <article
-            v-for="alarm in store.state.alarms"
-            :key="alarm.id"
-            :class="alarm.severity"
-          >
-            <time>T+{{ alarm.simulation_minute }} min</time
-            ><strong>{{ alarm.message }}</strong>
-            <p>恢复操作：{{ alarm.recoverable_action }}</p>
+          <div v-if="!eventLog.length" class="vp-empty good">当前无活动告警或事件</div>
+          <article v-for="alarm in eventLog" :key="alarm.id" :class="alarm.severity">
+            <time>{{ alarm.timestamp ? new Date(alarm.timestamp).toLocaleString("zh-CN", { hour12: false }) : `T+${alarm.simulation_minute} min` }}</time>
+            <strong>{{ alarm.message }}</strong><p>处理说明：{{ alarm.recoverable_action }}</p>
           </article>
         </div>
       </section>
-      <p v-if="store.error" class="vp-error">{{ store.error }}</p></template
-    ><FormulaRegistry v-if="showFormula" @close="showFormula = false" />
+      <p v-if="store.error" class="vp-error">{{ store.error }}</p>
+    </template>
+    <FormulaRegistry v-if="showFormula" @close="showFormula = false" />
   </section>
 </template>

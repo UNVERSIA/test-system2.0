@@ -35,6 +35,17 @@ const store = useVirtualPlantStore();
             <dd>
               {{ formula.full_source || "待核实：当前没有满足要求的完整来源" }}
             </dd>
+            <template v-if="formula.data_source || formula.source_name">
+              <dt>数据来源</dt>
+              <dd>{{ formula.data_source || formula.source_name }}</dd>
+            </template>
+            <template v-if="formula.source_version || formula.source_section">
+              <dt>版本章节</dt>
+              <dd>{{ [formula.source_version, formula.source_section].filter(Boolean).join(" · ") }}</dd>
+            </template>
+            <dd v-if="formula.source_url" class="formula-source-link">
+              <a :href="formula.source_url" target="_blank" rel="noopener noreferrer">打开来源链接</a>
+            </dd>
             <dt>校准</dt>
             <dd>
               {{
