@@ -3,7 +3,7 @@
 .wanzi-floating.wanzi-stage-pet{position:fixed;width:400px;height:290px}.wanzi-floating.wanzi-stage-chat{position:fixed;width:440px;height:525px}.wanzi-pet-stage{position:relative;width:100%;height:100%}.wanzi-chat-model{z-index:2}
 @media(max-width:1250px){.main-sidebar{width:220px;flex-basis:220px}.settings-drawer{width:240px;flex-basis:240px}.topbar{padding-left:24px;padding-right:24px}.topbar-status{gap:10px}.content-area{padding-left:24px;padding-right:24px}}
 /* Settings drawer: accessible on demand instead of occupying the workspace. */
-.settings-toggle{position:fixed;left:265px;top:112px;z-index:30;padding:9px 13px;border:1px solid #345563;border-radius:5px;color:#bfe9e6;background:#14262e;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,.22)}
+.settings-toggle{position:static;display:block;width:calc(100% - 20px);margin:0 10px 12px;padding:9px 13px;border:1px solid #345563;border-radius:5px;color:#bfe9e6;background:#14262e;cursor:pointer;text-align:left;box-shadow:none}
 .settings-toggle:hover{border-color:#58d3c3;color:#fff}
 .settings-backdrop{position:fixed;inset:0;z-index:38;background:rgba(2,8,12,.46);backdrop-filter:blur(2px)}
 .settings-drawer{position:fixed;left:246px;top:0;bottom:0;z-index:39;width:330px;overflow:auto;padding:24px 20px;background:#121c25;border-right:1px solid #24303d;box-shadow:18px 0 45px rgba(0,0,0,.32)}

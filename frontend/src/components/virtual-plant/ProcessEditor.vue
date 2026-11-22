@@ -35,14 +35,33 @@ const isDF = computed(() => /DF/i.test(selectedUnit.value?.name || ""));
 const isSludge = computed(() => /污泥/.test(selectedUnit.value?.name || ""));
 const originalNodes = computed<EditorNode[]>(() => (store.config?.units || []).map((unit, index) => ({ id: unit.id, name: unit.name, type: unit.area, original: true, x: 110 + (index % 4) * 250, y: 90 + Math.floor(index / 4) * 145 })));
 const originalPipes = computed<EditorPipe[]>(() => (store.config?.connections || []).map((pipe, index) => ({ id: `original-${index}`, source: pipe.source_unit_id, target: pipe.target_unit_id, medium: pipe.medium === "water" ? "水流" : pipe.medium === "sludge" ? "污泥" : "空气", label: "" })));
+const defaultZones = (): EditorZone[] => [
+  { id: "zone-pre", name: "预处理区", color: "#4b9fd1", x: 25, y: 20, width: 470, height: 135 },
+  { id: "zone-bio", name: "生物与深度处理区", color: "#58ad7d", x: 515, y: 20, width: 460, height: 280 },
+  { id: "zone-sludge", name: "污泥与辅助区", color: "#c28a54", x: 25, y: 315, width: 950, height: 250 },
+];
+const legacyZoneColors: Record<string, string> = { "zone-pre": "#285f73", "zone-bio": "#286c61", "zone-sludge": "#725b3c" };
+function nodePalette(node: EditorNode) {
+  const text = `${node.type} ${node.name}`;
+  if (/厌氧/.test(text)) return { fill: "#443657", stroke: "#a68ad2", accent: "#c6a9ed" };
+  if (/缺氧/.test(text)) return { fill: "#55482d", stroke: "#c5a455", accent: "#e4c776" };
+  if (/好氧/.test(text)) return { fill: "#254c3b", stroke: "#5bb97c", accent: "#82d99a" };
+  if (/预处理/.test(text)) return { fill: "#234861", stroke: "#4b9fd1", accent: "#75c4e9" };
+  if (/深度处理/.test(text)) return { fill: "#40365e", stroke: "#9982d5", accent: "#b9a5e9" };
+  if (/污泥处理/.test(text)) return { fill: "#573e2d", stroke: "#c28a54", accent: "#e1ae76" };
+  if (/能源设备|辅助设施/.test(text)) return { fill: "#543641", stroke: "#c77b91", accent: "#e5a0b1" };
+  if (/出水/.test(text)) return { fill: "#194c50", stroke: "#48b6b1", accent: "#73d6ce" };
+  if (/生物处理/.test(text)) return { fill: "#2d4b38", stroke: "#70af7c", accent: "#9acd9f" };
+  return { fill: "#2b414e", stroke: "#6d8fa2", accent: "#9db8c6" };
+}
+function nodeStyle(node: EditorNode) {
+  const palette = nodePalette(node);
+  return { "--node-fill": palette.fill, "--node-stroke": palette.stroke, "--node-accent": palette.accent };
+}
 function restore(showMessage = true) {
   nodes.value = originalNodes.value.map(node => ({ ...node }));
   pipes.value = originalPipes.value.map(pipe => ({ ...pipe }));
-  zones.value = [
-    { id: "zone-pre", name: "预处理区", color: "#285f73", x: 25, y: 20, width: 470, height: 135 },
-    { id: "zone-bio", name: "生物与深度处理区", color: "#286c61", x: 515, y: 20, width: 460, height: 280 },
-    { id: "zone-sludge", name: "污泥与辅助区", color: "#725b3c", x: 25, y: 315, width: 950, height: 250 },
-  ];
+  zones.value = defaultZones();
   selectedNodeId.value = store.selectedUnitId || nodes.value[0]?.id || "";
   selectedPipeId.value = ""; selectedZoneId.value = "";
   if (showMessage) status.value = "已恢复原始工艺流程（不会影响后端工艺参数）";
@@ -56,7 +75,12 @@ function loadLayout() {
     const originals = new Map(originalNodes.value.map(node => [node.id, node]));
     nodes.value = (parsed.nodes || []).map((node: EditorNode) => ({ ...node, name: originals.get(node.id)?.name || node.name, original: originals.has(node.id) }));
     for (const node of originalNodes.value) if (!nodes.value.some(item => item.id === node.id)) nodes.value.push({ ...node });
-    pipes.value = parsed.pipes || []; zones.value = parsed.zones || [];
+    pipes.value = parsed.pipes || [];
+    const defaults = defaultZones();
+    zones.value = (parsed.zones || []).map((zone: EditorZone) => {
+      const replacement = defaults.find(item => item.id === zone.id);
+      return replacement && legacyZoneColors[zone.id] === zone.color ? { ...zone, color: replacement.color } : zone;
+    });
     selectedNodeId.value = store.selectedUnitId || nodes.value[0]?.id || "";
     loaded.value = true;
   } catch { restore(false); loaded.value = true; }
@@ -122,9 +146,9 @@ watch(() => store.config, config => { if (config && !loaded.value) loadLayout();
       <div class="editor-canvas">
         <svg viewBox="0 0 1000 600" role="img" aria-label="可编辑二维水厂工艺流程">
           <defs><marker id="editor-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#68bfb6" /></marker></defs>
-          <g v-for="zone in zones" :key="zone.id" @click="selectedZoneId = zone.id; selectedNodeId = ''; selectedPipeId = ''"><rect :x="zone.x" :y="zone.y" :width="zone.width" :height="zone.height" rx="12" :fill="zone.color" fill-opacity=".14" :stroke="zone.color" :stroke-width="selectedZoneId === zone.id ? 3 : 1" stroke-dasharray="7 5" /><text :x="zone.x + 12" :y="zone.y + 21" class="zone-label">{{ zone.name }}</text></g>
+          <g v-for="zone in zones" :key="zone.id" @click="selectedZoneId = zone.id; selectedNodeId = ''; selectedPipeId = ''"><rect :x="zone.x" :y="zone.y" :width="zone.width" :height="zone.height" rx="12" :fill="zone.color" fill-opacity=".2" :stroke="zone.color" :stroke-width="selectedZoneId === zone.id ? 3 : 1.5" stroke-dasharray="7 5" /><text :x="zone.x + 12" :y="zone.y + 21" class="zone-label" :fill="zone.color">{{ zone.name }}</text></g>
           <g v-for="pipe in pipes" :key="pipe.id" class="editor-pipe" @click="selectedPipeId = pipe.id; selectedNodeId = ''; selectedZoneId = ''"><path :d="pipePath(pipe)" fill="none" :stroke="selectedPipeId === pipe.id ? '#f3cf73' : pipeColor(pipe.medium)" :stroke-width="selectedPipeId === pipe.id ? 5 : 3" marker-end="url(#editor-arrow)" /><text v-if="pipe.label" :x="pipeLabelPosition(pipe).x" :y="pipeLabelPosition(pipe).y" class="pipe-label">{{ pipe.label }} · {{ pipe.medium }}</text></g>
-          <g v-for="node in nodes" :key="node.id" class="editor-node" :class="{ selected: selectedNodeId === node.id }" @click="selectNode(node.id)"><rect :x="node.x - 74" :y="node.y - 30" width="148" height="60" rx="7" /><circle :cx="node.x - 57" :cy="node.y - 12" r="5" :fill="selectedUnit?.unit_id === node.id && selectedUnit?.status === 'stopped' ? '#db727a' : '#55ceb9'" /><text :x="node.x" :y="node.y - 2" text-anchor="middle" class="node-name">{{ node.name }}</text><text :x="node.x" :y="node.y + 17" text-anchor="middle" class="node-type">{{ node.type }}</text></g>
+          <g v-for="node in nodes" :key="node.id" class="editor-node" :class="{ selected: selectedNodeId === node.id }" :style="nodeStyle(node)" @click="selectNode(node.id)"><rect :x="node.x - 74" :y="node.y - 30" width="148" height="60" rx="7" /><circle :cx="node.x - 57" :cy="node.y - 12" r="5" :fill="selectedUnit?.unit_id === node.id && selectedUnit?.status === 'stopped' ? '#db727a' : nodePalette(node).accent" /><text :x="node.x" :y="node.y - 2" text-anchor="middle" class="node-name">{{ node.name }}</text><text :x="node.x" :y="node.y + 17" text-anchor="middle" class="node-type" :fill="nodePalette(node).accent">{{ node.type }}</text></g>
         </svg>
         <p v-if="!nodes.length" class="editor-empty">画布已清空。点击“恢复原始流程”继续编辑。</p>
       </div>

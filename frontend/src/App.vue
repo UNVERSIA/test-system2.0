@@ -129,6 +129,7 @@ onMounted(checkHealth);
         </div>
       </div>
       <div class="sidebar-section-title">系统导航</div>
+      <button class="settings-toggle" @click="settingsOpen = true">数据输入与设置</button>
       <nav class="main-nav" aria-label="系统导航">
         <button
           v-for="page in pages"
@@ -188,7 +189,6 @@ onMounted(checkHealth);
         class="workspace"
         :class="{ 'virtual-plant-workspace': isVirtualPlant }"
       >
-        <button class="settings-toggle" @click="settingsOpen = true">数据输入与设置</button>
         <div v-if="settingsOpen" class="settings-backdrop" @click.self="settingsOpen = false"></div>
         <section v-if="settingsOpen" class="settings-drawer" @keydown.esc="settingsOpen = false">
           <div class="drawer-heading">
