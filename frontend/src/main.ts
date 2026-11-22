@@ -8,6 +8,7 @@ import DataIngestionPage from "./views/DataIngestionPage.vue";
 import "./style.css";
 import "./virtual-plant.css";
 import "./data-ingestion.css";
+import "./migration.css";
 
 const pages = [
   ["3D水厂仿真", "3d"],
@@ -19,8 +20,8 @@ const pages = [
   ["甲烷排放预测", "prediction"],
   ["减排技术分析", "technology"],
   ["因子库管理", "factors"],
-  ["🤖数字人助手", "assistant"],
-  ["🎮AI实验室·污水处理闯关", "game"],
+  ["数字人助手", "assistant"],
+  ["AI实验室·污水处理闯关", "game"],
 ];
 const router = createRouter({
   history: createWebHistory(),
@@ -33,7 +34,11 @@ const router = createRouter({
           ? VirtualProcessPage
           : path === "data-ingestion"
             ? DataIngestionPage
-            : () => import("./views/ParityPage.vue"),
+            : path === "assistant"
+              ? () => import("./views/AssistantPage.vue")
+              : path === "game"
+                ? () => import("./views/GamePage.vue")
+                : () => import("./views/ParityPage.vue"),
     meta: { title, path },
   })),
 });

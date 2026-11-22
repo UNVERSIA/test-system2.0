@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
 
-const backend = 'http://127.0.0.1:8000/api/virtual-plant'
+const backend = '/api/virtual-plant'
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${backend}/reset`)
@@ -70,8 +70,10 @@ test('2D与3D共享状态且路由切换不会遗留重复Canvas', async ({ page
   await page.goto('/3d')
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveCount(1)
   await page.getByRole('button', { name: /工艺流程仿真/ }).click()
-  await expect(page.getByTestId('process-topology')).toBeVisible()
-  await expect(page.getByText('仿真分钟').last()).toBeVisible()
+  await expect(page.getByTestId('process-editor')).toBeVisible()
+  await expect(page.locator('.editor-node')).toHaveCount(16)
+  const sharedState = await (await request.get(`${backend}/state`)).json()
+  expect(sharedState.simulation_minute).toBe(7)
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveCount(0)
   await page.getByRole('button', { name: /3D水厂仿真/ }).click()
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveCount(1)

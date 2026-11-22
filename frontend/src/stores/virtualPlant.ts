@@ -207,6 +207,7 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
   const showLabels = ref(true);
   const showPipelines = ref(true);
   const animationEnabled = ref(true);
+  const waterFlowSpeed = ref(10000);
   const autoCruise = ref(false);
   let pollTimer: number | undefined;
   let initialization: Promise<void> | null = null;
@@ -337,6 +338,21 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
   }
   const seekReplay = (target: number | string) => replayAct("seek", typeof target === "number" ? { index: target } : { timestamp: target });
   const switchDemo = () => replayAct("close");
+  async function updateProcessUnit(update: Record<string, string | number | null>) {
+    if (!selectedUnit.value || state.value?.data_mode === "UPLOADED") return;
+    actionPending.value = true;
+    error.value = "";
+    try {
+      const response = await api.patch(`/virtual-plant/units/${selectedUnit.value.unit_id}`, update);
+      applyState(response.data.state);
+      await refreshHistory();
+    } catch (e: any) {
+      error.value = e?.response?.data?.detail || "工艺参数更新失败";
+      throw e;
+    } finally {
+      actionPending.value = false;
+    }
+  }
   async function updateEquipment(update: {
     status?: EquipmentStatus;
     mode?: "auto" | "manual";
@@ -408,6 +424,7 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     showLabels,
     showPipelines,
     animationEnabled,
+    waterFlowSpeed,
     autoCruise,
     initialize,
     refreshState,
@@ -419,6 +436,7 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     loadScenario,
     seekReplay,
     switchDemo,
+    updateProcessUnit,
     updateEquipment,
     selectUnit,
     selectEquipment,

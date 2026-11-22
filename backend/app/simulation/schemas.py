@@ -255,6 +255,25 @@ class EquipmentUpdateRequest(BaseModel):
     parameter_value: float | None = None
 
 
+class ProcessUnitUpdateRequest(BaseModel):
+    status: Literal["running", "stopped"] | None = None
+    flow_m3_d: float | None = Field(default=None, ge=0)
+    level_pct: float | None = Field(default=None, ge=0, le=100)
+    methane_mg_l: float | None = Field(default=None, ge=0)
+    temperature: float | None = None
+    pH: float | None = Field(default=None, ge=0, le=14)
+    energy_kwh: float | None = Field(default=None, ge=0)
+    emission_kg_co2eq: float | None = Field(default=None, ge=0)
+    TN_in: float | None = Field(default=None, ge=0)
+    TN_out: float | None = Field(default=None, ge=0)
+    COD_in: float | None = Field(default=None, ge=0)
+    COD_out: float | None = Field(default=None, ge=0)
+    PAC: float | None = Field(default=None, ge=0)
+    PAM: float | None = Field(default=None, ge=0)
+    description: str | None = Field(default=None, max_length=1000)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class SnapshotRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 

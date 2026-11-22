@@ -77,3 +77,24 @@ def test_technology_and_game():
     state = client.get("/api/game/state").json()
     assert state["current_level"] == 0
     assert len(state["level"]["correct"]) == 5
+
+
+def test_factor_list_is_json_compliant_and_exports():
+    response = client.get("/api/factors")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["records"]
+    assert all(item["factor_value"] is None or pd.notna(item["factor_value"]) for item in payload["records"])
+    assert client.get("/api/factors/export?format=csv").status_code == 200
+    assert client.get("/api/factors/export?format=excel").status_code == 200
+
+
+def test_factor_update_and_history():
+    response = client.post("/api/factors", json={
+        "factor_type": "电力", "factor_value": 0.5366, "unit": "kgCO2/kWh",
+        "region": "中国", "effective_date": "2025-01-01", "expiry_date": "2025-12-31",
+        "data_source": "自动化测试", "description": "测试更新", "change_reason": "验证接口",
+    })
+    assert response.status_code == 200
+    assert response.json()["factor_value"] == pytest.approx(0.5366)
+    assert client.get("/api/factors/history?factor_type=电力&region=中国").status_code == 200

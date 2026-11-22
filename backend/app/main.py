@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import sys
 from datetime import date, datetime
@@ -36,6 +37,7 @@ from .simulation.schemas import (
     HistoryPoint,
     PlantConfig,
     PlantState,
+    ProcessUnitUpdateRequest,
     ScenarioDefinition,
     ScenarioRequest as SimulationScenarioRequest,
     SnapshotRequest,
@@ -164,11 +166,15 @@ def frame(records: list[dict[str, Any]]) -> pd.DataFrame:
 def clean(value: Any) -> Any:
     if isinstance(value, (pd.Timestamp, datetime, date)):
         return value.isoformat()
-    if hasattr(value, "item"):
-        return value.item()
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
+        return clean(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if value is pd.NA:
+        return None
     if isinstance(value, dict):
         return {str(k): clean(v) for k, v in value.items()}
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [clean(v) for v in value]
     return value
 
@@ -269,8 +275,15 @@ def optimization_run(payload: OptimizationRequest):
 @app.post("/api/optimization/scenario")
 def optimization_scenario(payload: ScenarioRequest):
     try:
-        engine = OptimizationEngine(frame(payload.records))
-        return clean(engine.simulate_scenario(payload.scenario))
+        engine = OptimizationEngine(calculator)
+        scenario = {
+            "电耗(kWh)": payload.scenario.get("aeration_adjust", 0) / 100,
+            "PAC投加量(kg)": payload.scenario.get("pac_adjust", 0) / 100,
+            "PAM投加量(kg)": payload.scenario.get("pam_adjust", 0) / 100,
+            "次氯酸钠投加量(kg)": payload.scenario.get("naclo_adjust", 0) / 100,
+            **{key: value for key, value in payload.scenario.items() if "(kWh)" in key or "(kg)" in key},
+        }
+        return clean(engine.simulate_scenario(frame(payload.records), scenario))
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -305,8 +318,32 @@ def prediction_predict(payload: PredictionRequest):
     if df.empty:
         raise HTTPException(422, "请先上传运行数据")
     try:
-        result = calculator._simple_emission_prediction(df, payload.months * 30)
-        return {"mode": "tensorflow" if TENSORFLOW_AVAILABLE else "fallback", "records": records(result)}
+        history_df = calc_chain(df.copy())
+        mode = "fallback"
+        notice = "使用原模块备用统计预测"
+        result = None
+        load_lstm_module()
+        if CarbonLSTMPredictor is not None and TENSORFLOW_AVAILABLE:
+            predictor = CarbonLSTMPredictor()
+            if predictor.load_model() and predictor.model is not None:
+                try:
+                    result = predictor.predict(history_df.copy(), "total_CO2eq", steps=payload.months)
+                    mode = "tensorflow"
+                    notice = "预训练 LSTM 模型预测完成"
+                except Exception as exc:
+                    notice = f"LSTM 预测未成功，已使用备用路径：{exc}"
+                    result = None
+        if result is None:
+            result = calculator._simple_emission_prediction(history_df.copy(), payload.months * 30)
+        predicted = records(result)
+        history_records = records(history_df[["日期", "total_CO2eq"]]) if "日期" in history_df else []
+        dates = [item.get("日期") for item in predicted if item.get("日期")]
+        history_dates = [item.get("日期") for item in history_records if item.get("日期")]
+        return {
+            "mode": mode, "message": notice, "records": predicted, "history_records": history_records,
+            "prediction_range": {"start": dates[0] if dates else None, "end": dates[-1] if dates else None},
+            "history_range": {"start": history_dates[0] if history_dates else None, "end": history_dates[-1] if history_dates else None},
+        }
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -387,21 +424,45 @@ game_state = {"current_level": 0, "completed_levels": [], "error_counts": {}}
 
 @app.get("/api/game/state")
 def game_state_get():
-    level = GAME_LEVELS[game_state["current_level"]] if GAME_LEVELS else {}
-    return {"current_level": game_state["current_level"], "completed_levels": game_state["completed_levels"], "error_counts": game_state["error_counts"], "level": clean(level)}
+    current = game_state["current_level"]
+    level = GAME_LEVELS[current] if GAME_LEVELS else {}
+    highest_unlocked = min(max(game_state["completed_levels"], default=-1) + 1, max(len(GAME_LEVELS) - 1, 0))
+    levels = [{
+        "id": index + 1, "name": item["name"],
+        "completed": index in game_state["completed_levels"],
+        "current": index == current,
+        "unlocked": index <= highest_unlocked,
+    } for index, item in enumerate(GAME_LEVELS)]
+    return {
+        **game_state, "level": clean(level), "levels": levels,
+        "score": len(game_state["completed_levels"]) * 100,
+        "progress": round(len(game_state["completed_levels"]) / max(len(GAME_LEVELS), 1) * 100),
+        "highest_unlocked": highest_unlocked,
+    }
 
 
 @app.post("/api/game/submit")
 def game_submit(payload: dict[str, Any]):
     idx = int(payload.get("level", game_state["current_level"]))
     order = payload.get("order", [])
-    if idx < 0 or idx >= len(GAME_LEVELS):
-        raise HTTPException(400, "关卡不存在")
+    if idx != game_state["current_level"] or idx < 0 or idx >= len(GAME_LEVELS):
+        raise HTTPException(400, "只能提交当前已解锁关卡")
     correct = [x["name"] for x in GAME_LEVELS[idx]["correct"]]
-    ok = order == correct
-    if not ok:
-        game_state["error_counts"][str(idx)] = game_state["error_counts"].get(str(idx), 0) + 1
-    return {"correct": ok, "score": 100 if ok else 0, "correct_order": correct, "state": game_state_get()}
+    if len(order) != len(correct):
+        return {"correct": False, "message": "还没有完成全部步骤，请继续添加工艺模块", "state": game_state_get()}
+    mismatch = next((index for index, name in enumerate(order) if index >= len(correct) or name != correct[index]), None)
+    if mismatch is not None:
+        key = f"{idx}_{mismatch}"
+        count = game_state["error_counts"].get(key, 0) + 1
+        game_state["error_counts"][key] = count
+        correct_name = correct[mismatch]
+        tips = GAME_LEVELS[idx].get("tips", {}).get(correct_name, ["再想想这个步骤的作用", "再想想它的功能特点", f"正确答案：{correct_name}"])
+        tip = tips[min(count - 1, 2)]
+        return {"correct": False, "message": f"第{mismatch + 1}步有问题：{tip}", "hint_level": min(count, 3), "state": game_state_get()}
+    if idx not in game_state["completed_levels"]:
+        game_state["completed_levels"].append(idx)
+        game_state["completed_levels"].sort()
+    return {"correct": True, "message": "恭喜！完全正确！本关已通过！", "score": 100, "state": game_state_get()}
 
 
 @app.post("/api/game/reset")
@@ -412,8 +473,30 @@ def game_reset():
 
 @app.post("/api/game/next")
 def game_next():
-    if game_state["current_level"] < len(GAME_LEVELS) - 1:
+    current = game_state["current_level"]
+    if current not in game_state["completed_levels"]:
+        raise HTTPException(409, "请先通过当前关卡再解锁下一关")
+    if current < len(GAME_LEVELS) - 1:
         game_state["current_level"] += 1
+    else:
+        game_state.update({"current_level": 0, "completed_levels": [], "error_counts": {}})
+    return game_state_get()
+
+
+@app.post("/api/game/previous")
+def game_previous():
+    if game_state["current_level"] > 0:
+        game_state["current_level"] -= 1
+    return game_state_get()
+
+
+@app.post("/api/game/level")
+def game_level(payload: dict[str, int]):
+    index = int(payload.get("level", -1))
+    state = game_state_get()
+    if index < 0 or index >= len(GAME_LEVELS) or index > state["highest_unlocked"]:
+        raise HTTPException(409, "该关卡尚未解锁")
+    game_state["current_level"] = index
     return game_state_get()
 
 
@@ -500,6 +583,16 @@ def virtual_plant_scenario(payload: SimulationScenarioRequest):
         raise HTTPException(422, str(exc))
 
 
+@app.patch("/api/virtual-plant/units/{unit_id}", response_model=SimulationActionResponse)
+def virtual_plant_process_unit(unit_id: str, payload: ProcessUnitUpdateRequest):
+    try:
+        return {"success": True, "state": virtual_plant.update_process_unit(unit_id, payload)}
+    except KeyError:
+        raise HTTPException(404, "工艺单元不存在")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.patch("/api/virtual-plant/units/{unit_id}/equipment/{equipment_id}", response_model=SimulationActionResponse)
 def virtual_plant_equipment(unit_id: str, equipment_id: str, payload: EquipmentUpdateRequest):
     try:
@@ -526,3 +619,8 @@ def virtual_plant_snapshot_restore(payload: SnapshotRestoreRequest):
         raise HTTPException(404, "状态快照不存在")
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+
+from .extended import create_extended_router
+
+app.include_router(create_extended_router(calculator, factor_db, CozeAPI, chat_history, clean, frame, records))

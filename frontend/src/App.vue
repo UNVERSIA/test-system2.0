@@ -5,17 +5,22 @@ import { api } from "./api";
 import WanziFloatingAssistant from "./components/wanzi/WanziFloatingAssistant.vue";
 import { useVirtualPlantStore } from "./stores/virtualPlant";
 import { useAppDataStore } from "./stores/appData";
+import { useSettingsStore } from "./stores/settings";
+import { useWanziStore } from "./stores/wanzi";
 const route = useRoute();
 const router = useRouter();
 const dataFile = ref<File | null>(null);
-const dataSource = ref("尚未加载数据");
 const settingsOpen = ref(false);
 const uploadStatus = ref("");
 const apiOnline = ref(false);
 const tensorflowAvailable = ref(false);
 const cozeConfigured = ref(false);
+const settingsBusy = ref(false);
 const plant = useVirtualPlantStore();
 const appData = useAppDataStore();
+const settings = useSettingsStore();
+const wanzi = useWanziStore();
+const dataSource = computed(() => appData.dataSource);
 const isVirtualPlant = computed(
   () => route.path === "/3d" || route.path === "/process",
 );
@@ -62,7 +67,6 @@ async function upload() {
   uploadStatus.value = "正在识别数据格式…";
   try {
     const r = await appData.upload(dataFile.value);
-    dataSource.value = appData.dataSource;
     uploadStatus.value = r.conversion_info || "数据加载成功";
   } catch {
     uploadStatus.value = "数据加载错误，请检查 Excel 格式或后端服务";
@@ -71,11 +75,47 @@ async function upload() {
 async function simulate() {
   try {
     await appData.simulate();
-    dataSource.value = appData.dataSource;
     uploadStatus.value = "模拟数据生成完成";
   } catch {
     uploadStatus.value = "模拟数据生成失败，请检查 FastAPI 服务";
   }
+}
+async function updateElectricityFactor() {
+  settingsBusy.value = true;
+  try {
+    const response = await api.post("/factors/refresh-electricity");
+    settings.status = response.data.message;
+  } catch (error: any) {
+    settings.status = error?.response?.data?.detail || "电力因子更新失败";
+  } finally { settingsBusy.value = false; }
+}
+async function resetFactors() {
+  if (!window.confirm("确定将全部甲烷因子恢复为原模块默认值吗？此操作会覆盖手动更新。")) return;
+  settingsBusy.value = true;
+  try {
+    await api.post("/factors/reset");
+    settings.status = "因子数据库已恢复为原模块默认值";
+  } catch (error: any) {
+    settings.status = error?.response?.data?.detail || "因子数据库重置失败";
+  } finally { settingsBusy.value = false; }
+}
+async function testCoze() {
+  settingsBusy.value = true;
+  try { settings.status = (await api.post("/chat/test")).data.message; }
+  catch { settings.status = "Coze 连接测试失败"; }
+  finally { settingsBusy.value = false; }
+}
+async function clearAssistant() {
+  if (!window.confirm("确定清空当前对话吗？")) return;
+  await wanzi.clearHistory();
+  settings.status = "当前对话已清空";
+}
+function exportAssistant() {
+  const blob = new Blob([JSON.stringify({ assistant: "烷仔", messages: wanzi.messages }, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url; anchor.download = "烷仔历史对话.json"; anchor.click(); URL.revokeObjectURL(url);
+  settings.status = "历史对话已导出";
 }
 onMounted(checkHealth);
 </script>
@@ -148,9 +188,9 @@ onMounted(checkHealth);
         class="workspace"
         :class="{ 'virtual-plant-workspace': isVirtualPlant }"
       >
-        <button v-if="!isVirtualPlant" class="settings-toggle" @click="settingsOpen = true">数据输入与设置</button>
-        <div v-if="!isVirtualPlant && settingsOpen" class="settings-backdrop" @click.self="settingsOpen = false"></div>
-        <section v-if="!isVirtualPlant && settingsOpen" class="settings-drawer">
+        <button class="settings-toggle" @click="settingsOpen = true">数据输入与设置</button>
+        <div v-if="settingsOpen" class="settings-backdrop" @click.self="settingsOpen = false"></div>
+        <section v-if="settingsOpen" class="settings-drawer" @keydown.esc="settingsOpen = false">
           <div class="drawer-heading">
             <div>
               <span class="section-kicker">全局设置</span>
@@ -173,35 +213,36 @@ onMounted(checkHealth);
             /><span>{{ dataFile?.name || "选择 .xlsx 文件" }}</span></label
           >
           <p v-if="uploadStatus || appData.conversionInfo" class="drawer-status">{{ uploadStatus || appData.conversionInfo }}</p>
+          <label v-if="appData.hasData">核算月份
+            <select :value="appData.selectedMonth" @change="appData.selectMonth(($event.target as HTMLSelectElement).value)">
+              <option>全部数据</option><option v-for="month in appData.availableMonths" :key="month">{{ month }}</option>
+            </select>
+          </label>
           <div class="setting-group">
             <h3>工艺优化模拟</h3>
-            <label
-              >曝气时间调整（%）<output>0</output
-              ><input type="range" min="-30" max="30" value="0" /></label
-            ><label
-              >PAC投加量调整（%）<output>0</output
-              ><input type="range" min="-20" max="20" value="0" /></label
-            ><label
-              >污泥回流比<output>0.50</output
-              ><input type="range" min="0.3" max="0.8" step="0.05" value="0.5"
-            /></label>
+            <label>曝气时间调整（%）<output>{{ settings.aerationAdjust }}</output><input v-model.number="settings.aerationAdjust" type="range" min="-30" max="30" /></label>
+            <label>PAC投加量调整（%）<output>{{ settings.pacAdjust }}</output><input v-model.number="settings.pacAdjust" type="range" min="-20" max="20" /></label>
+            <label>污泥回流比<output>{{ settings.sludgeRatio.toFixed(2) }}</output><input v-model.number="settings.sludgeRatio" type="range" min="0.3" max="0.8" step="0.05" /></label>
+            <button class="secondary-action" @click="settings.applyProcessAdjustments">应用工艺调整</button>
           </div>
           <div class="setting-group">
             <h3>动态效果设置</h3>
-            <label class="check-row"
-              ><input type="checkbox" checked />启用动态水流效果</label
-            ><label
-              >水流速度<output>10000</output
-              ><input type="range" min="1000" max="20000" value="10000"
-            /></label>
+            <label class="check-row"><input v-model="settings.flowEnabled" type="checkbox" />启用动态水流效果</label>
+            <label>水流速度<output>{{ settings.flowSpeed }}</output><input v-model.number="settings.flowSpeed" type="range" min="1000" max="20000" step="1000" /></label>
           </div>
           <div class="setting-group">
             <h3>高级功能设置</h3>
-            <button class="secondary-action">更新电力排放因子</button
-            ><button class="secondary-action" @click="simulate">
-              生成模拟数据</button
-            ><button class="secondary-action">重置甲烷因子数据库</button>
+            <button class="secondary-action" :disabled="settingsBusy" @click="updateElectricityFactor">更新电力排放因子</button>
+            <button class="secondary-action" :disabled="appData.busy" @click="simulate">生成模拟数据</button>
+            <button class="secondary-action" :disabled="settingsBusy" @click="resetFactors">重置甲烷因子数据库</button>
           </div>
+          <div class="setting-group">
+            <h3>数字人设置</h3>
+            <button class="secondary-action" :disabled="settingsBusy" @click="testCoze">测试 Coze 连接</button>
+            <button class="secondary-action" :disabled="!wanzi.messages.length" @click="clearAssistant">清空当前对话</button>
+            <button class="secondary-action" :disabled="!wanzi.messages.length" @click="exportAssistant">导出历史对话</button>
+          </div>
+          <p v-if="settings.status" class="drawer-status" aria-live="polite">{{ settings.status }}</p>
         </section>
         <main
           class="content-area"

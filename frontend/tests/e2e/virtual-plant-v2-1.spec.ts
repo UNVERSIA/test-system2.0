@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
 
-const backend = 'http://127.0.0.1:8000/api/virtual-plant'
+const backend = '/api/virtual-plant'
 const ingestion = `${backend}/ingestion`
 const demoFile = path.resolve('../data/demo/deidentified_runtime_demo.csv')
 const screenshots = path.resolve('../docs/virtual_plant_v2_1/screenshots')

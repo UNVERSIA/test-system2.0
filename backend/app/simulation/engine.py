@@ -21,6 +21,7 @@ from .schemas import (
     HistoryPoint,
     PlantConfig,
     PlantState,
+    ProcessUnitUpdateRequest,
     QualityStatus,
     SensorState,
     UnitDetailResponse,
@@ -256,6 +257,36 @@ class SimulationEngine:
         if unit_id not in self._unit_config:
             raise KeyError(unit_id)
         return UnitDetailResponse(config=self._unit_config[unit_id], state=self.state.units[unit_id], history=self.history(unit_id, 120), data_mode_notice=self.config.disclaimer)
+
+    def update_process_unit(self, unit_id: str, update: ProcessUnitUpdateRequest) -> PlantState:
+        if unit_id not in self.state.units:
+            raise KeyError(unit_id)
+        unit = self.state.units[unit_id]
+        values = update.model_dump(exclude_none=True)
+        if "status" in values:
+            unit.status = values["status"]
+        if "flow_m3_d" in values:
+            unit.inflow_m3_d = values["flow_m3_d"]
+            unit.outflow_m3_d = values["flow_m3_d"]
+            unit.process_values["water_flow"] = values["flow_m3_d"]
+        if "level_pct" in values:
+            unit.level_pct = values["level_pct"]
+            unit.volume_m3 = self._unit_config[unit_id].effective_volume_m3 * values["level_pct"] / 100
+        if "methane_mg_l" in values:
+            unit.methane_mg_l = values["methane_mg_l"]
+        for key in ("temperature", "pH"):
+            if key in values:
+                unit.water_quality[key] = values[key]
+        for key in ("energy_kwh", "emission_kg_co2eq", "TN_in", "TN_out", "COD_in", "COD_out", "PAC", "PAM", "description", "notes"):
+            if key in values:
+                unit.process_values[key] = values[key]
+        if "TN_out" in values:
+            unit.water_quality["TN"] = values["TN_out"]
+        if "COD_out" in values:
+            unit.water_quality["COD"] = values["COD_out"]
+        self._refresh_derived(self.state)
+        self._record_history(self.state)
+        return self.current_state(advance_clock=False)
 
     def update_equipment(self, unit_id: str, equipment_id: str, update: EquipmentUpdateRequest) -> PlantState:
         if unit_id not in self.state.units:

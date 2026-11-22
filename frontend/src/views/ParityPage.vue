@@ -1,92 +1,211 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api } from "../api";
 import { useAppDataStore } from "../stores/appData";
+import { useSettingsStore } from "../stores/settings";
+import TrendChart from "../components/TrendChart.vue";
+import SankeyChart from "../components/SankeyChart.vue";
 
+type Row = Record<string, any>;
 const route = useRoute();
 const data = useAppDataStore();
+const settings = useSettingsStore();
 const path = computed(() => String(route.meta.path));
-const title = computed(() => String(route.meta.title).replace(/^🤖|^🎮/, "").trim());
-const status = ref("");
-const records = computed(() => data.records);
-const calculated = computed(() => data.calculated);
+const title = computed(() => String(route.meta.title));
 const busy = ref(false);
-const selectedTechs = ref(["厌氧消化产沼", "光伏发电", "高效曝气"]);
-const techOptions = ["厌氧消化产沼", "光伏发电", "高效曝气", "热泵技术", "污泥干化", "沼气发电"];
-const techResult = ref<Record<string, any>[]>([]);
-const optimization = ref<Record<string, any> | null>(null);
-const scenario = ref<Record<string, any> | null>(null);
-const prediction = ref<Record<string, any>[]>([]);
-const predictionMode = ref("");
-const predictionMonths = ref(12);
-const modelStatus = ref("模型尚未加载");
-const factors = ref<Record<string, any>[]>([]);
-const factorHistory = ref<Record<string, any>[]>([]);
+const status = ref("");
+const calculated = computed(() => data.calculated);
+const factors = ref<Row[]>([]);
+const factorHistory = ref<Row[]>([]);
+const fallbackMode = ref(false);
 const factorType = ref("电力");
 const factorValue = ref(0.5366);
 const factorYear = ref(2024);
 const exportFormat = ref<"csv" | "excel">("csv");
-const chatQuestion = ref("");
-const chatMessages = ref<{ role: string; content: string }[]>([]);
-const level = ref<Record<string, any>>({});
-const gameOrder = ref<Record<string, any>[]>([]);
-const gameResult = ref("");
-const draggingGame = ref<number | null>(null);
+const optimization = ref<Row | null>(null);
+const prediction = ref<Row[]>([]);
+const historyPrediction = ref<Row[]>([]);
+const predictionMonths = ref(12);
+const predictionMode = ref("");
+const predictionRange = ref<Row>({});
+const historyRange = ref<Row>({});
+const modelStatus = ref("模型尚未加载");
+const techResult = ref<Row[]>([]);
+const selectedTechs = ref(["厌氧消化产沼", "光伏发电", "高效曝气"]);
+const selectedTech = ref("厌氧消化产沼");
+const accountTechs = ref<string[]>([]);
+const accountMetrics = ref<Row>({});
 const customFormula = ref({ name: "单位水处理甲烷排放", expression: "energy * 0.9419 / water_flow" });
-const formulaValue = ref<Record<string, number>>({ water_flow: 10000, energy: 2500, chemicals: 0, pac: 0, pam: 0, naclo: 0, tn_in: 40, tn_out: 20, cod_in: 200, cod_out: 50 });
+const formulaVariables = ref<Record<string, number>>({ water_flow: 10000, energy: 2500, chemicals: 0, pac: 0, pam: 0, naclo: 0, tn_in: 40, tn_out: 20, cod_in: 200, cod_out: 50 });
 const formulaResult = ref<number | null>(null);
+const formulaHistory = ref<Row[]>([]);
+const offsets = ref({ biogas: 1000, solar: 500, heatpump: 300, sludge: 200 });
+const techOptions = ["厌氧消化产沼", "光伏发电", "高效曝气", "热泵技术", "污泥干化", "沼气发电"];
+const techDescriptions: Record<string, string> = {
+  厌氧消化产沼: "利用污泥厌氧消化产生沼气发电，减少外购电力碳排放",
+  光伏发电: "在厂区屋顶安装光伏板，利用太阳能发电抵消部分电力碳排放",
+  高效曝气: "采用微孔曝气、变频控制等技术，降低生物处理单元能耗",
+  热泵技术: "利用污水余热进行加热，减少辅助加热设备能耗",
+  污泥干化: "污泥干化后资源化利用，减少污泥处置碳排放",
+  沼气发电: "收集处理过程中产生的沼气进行发电，实现能源回收",
+};
+const techDetails: Record<string, string[]> = {
+  厌氧消化产沼: ["15000 kgCO2eq", "500 万元", "5 年", "高", "25%", "30%"],
+  光伏发电: ["8000 kgCO2eq", "300 万元", "8 年", "中", "15%", "40%"],
+  高效曝气: ["6000 kgCO2eq", "200 万元", "4 年", "高", "20%", "10%"],
+  热泵技术: ["4500 kgCO2eq", "150 万元", "6 年", "中", "12%", "15%"],
+  污泥干化: ["3000 kgCO2eq", "100 万元", "7 年", "低", "8%", "5%"],
+  沼气发电: ["12000 kgCO2eq", "400 万元", "5 年", "高", "20%", "35%"],
+};
+const techDetailLabels = ["预计年减排量", "投资成本", "投资回收期", "适用性", "甲烷减排贡献率", "能源中和率"];
 function n(value: any) { const result = Number(value); return Number.isFinite(result) ? result : 0; }
-function sum(key: string, rows = calculated.value) { return rows.reduce((total, row) => total + n(row[key]), 0); }
-const zoneTotals = computed(() => { const keys: Record<string, string> = { 预处理区: "pre_CO2eq", 生物处理区: "bio_CO2eq", 深度处理区: "depth_CO2eq", 泥处理区: "sludge_CO2eq", 出水区: "effluent_CO2eq", 除臭系统: "deodorization_CO2eq" }; return Object.entries(keys).map(([name, key]) => ({ name, value: sum(key) })); });
-const maxZone = computed(() => Math.max(1, ...zoneTotals.value.map((item) => item.value)));
+function fmt(value: any, digits = 2) { return n(value).toLocaleString("zh-CN", { maximumFractionDigits: digits }); }
+function sum(key: string) { return calculated.value.reduce((total, row) => total + n(row[key]), 0); }
+function errorText(error: any, fallback: string) { return error?.response?.data?.detail || error?.message || fallback; }
+function sample(rows: Row[], maximum = 120) { if (rows.length <= maximum) return rows; const step = (rows.length - 1) / (maximum - 1); return Array.from({ length: maximum }, (_, index) => rows[Math.round(index * step)]); }
+const zoneKeys: Record<string, string> = { 预处理区: "pre_CO2eq", 生物处理区: "bio_CO2eq", 深度处理区: "depth_CO2eq", 泥处理区: "sludge_CO2eq", 出水区: "effluent_CO2eq", 除臭系统: "deodorization_CO2eq" };
+const zoneTotals = computed(() => Object.entries(zoneKeys).map(([name, key]) => ({ name, value: sum(key) })));
+const maxZone = computed(() => Math.max(1, ...zoneTotals.value.map(item => item.value)));
 const ranking = computed(() => [...zoneTotals.value].sort((a, b) => b.value - a.value));
-const accountRows = computed(() => {
-  const energy = sum("energy_CO2eq");
-  const chemicals = sum("chemicals_CO2eq");
-  return zoneTotals.value.map((item, index) => {
-    const inflow = [energy * .3193, energy * .4453, energy * .1155 + chemicals, energy * .0507, energy * .0672, energy * .0267][index] || 0;
-    return { ...item, inflow, net: item.value - inflow };
-  });
-});
-const predictionMax = computed(() => Math.max(1, ...prediction.value.map((row) => n(row.predicted_CO2eq || row.predicted_emission || row.value))));
-const techMax = computed(() => Math.max(1, ...techResult.value.map((row) => n(row.减排量_kgCO2eq || row.reduction || row.carbon_reduction))));
+const directTotal = computed(() => sum("N2O_CO2eq") + sum("CH4_CO2eq"));
+const indirectTotal = computed(() => sum("energy_CO2eq") + sum("chemicals_CO2eq"));
+const accountRows = computed(() => zoneTotals.value.map((item, index) => {
+  const ratio = item.value / Math.max(sum("total_CO2eq"), 1);
+  const offset = n(accountMetrics.value["总甲烷抵消量_kgCO2eq"]) * ratio;
+  return { ...item, offset, net: item.value - offset, share: ratio * 100 };
+}));
+const accountTrend = computed(() => sample(calculated.value).map(row => ({ label: String(row["日期"] || "").slice(0, 10), value: n(row.total_CO2eq) })));
+const metricLabels: Record<string, string> = { "总甲烷排放量_kgCO2eq": "总排放", "总甲烷抵消量_kgCO2eq": "总抵消", "净甲烷排放量_kgCO2eq": "净排放", "总处理水量_m3": "处理水量", "单位水量甲烷排放_kgCO2eq/m3": "单位排放", "甲烷效率_m3/kgCO2eq": "甲烷效率", "能源中和率_%": "能源中和率", "甲烷减排率_%": "减排率" };
+const metricEntries = computed(() => Object.entries(accountMetrics.value).map(([key, value]) => ({ key, label: metricLabels[key] || key.replace(/_/g, " / "), value })));
+const totalOffset = computed(() => offsets.value.biogas * 2.5 + offsets.value.solar * .85 + offsets.value.heatpump * 1.2 + offsets.value.sludge * .3);
+const strategies = computed<Row[]>(() => Object.entries(optimization.value?.strategy_comparison || {}).map(([name, value]): Row => ({ name, ...(value as Row) })));
+const sensitivityPoints = computed(() => (optimization.value?.sensitivity || []).map((row: Row) => ({ label: `${fmt(row.adjustment_percent, 0)}%`, value: n(row.reduction_percent) })));
+const historicalPoints = computed(() => sample(historyPrediction.value).map(row => ({ label: String(row["日期"] || "").slice(0, 10), value: n(row.total_CO2eq) })));
+const predictionPoints = computed(() => sample(prediction.value).map(row => ({ label: String(row["日期"] || row.ds || "").slice(0, 10), value: n(row.predicted_CO2eq || row.predicted_emission || row.value) })));
+const factorTrend = computed(() => factorHistory.value.map(row => ({ label: String(row.effective_date || "").slice(0, 4), value: n(row.factor_value) })));
+const techColumns = ["技术名称", "减排量_kgCO2eq", "投资成本_万元", "回收期_年", "适用性", "甲烷减排贡献率_%", "能源中和率_%"];
 async function ensureCalculated() { if (!data.hasData) await data.simulate(); if (!data.calculated.length) await data.calculate(); }
-async function calculate() { busy.value = true; try { await ensureCalculated(); status.value = `核算完成，共 ${calculated.value.length} 条记录`; } catch (err: any) { status.value = err?.response?.data?.detail || "核算失败"; } finally { busy.value = false; } }
-async function runOptimization() { busy.value = true; try { await ensureCalculated(); const [a, b] = await Promise.all([api.post("/optimization/run", { records: records.value, target_reduction: 0.1 }), api.post("/optimization/scenario", { records: records.value, scenario: { aeration_adjust: -15, pac_adjust: -10, sludge_ratio: 0.6 } })]); optimization.value = a.data; scenario.value = b.data; status.value = "优化分析完成"; } catch (err: any) { status.value = err?.response?.data?.detail || "优化分析失败"; } finally { busy.value = false; } }
-async function runPrediction() { busy.value = true; try { await ensureCalculated(); const response = await api.post("/prediction/predict", { records: records.value, months: predictionMonths.value }); prediction.value = response.data.records || []; predictionMode.value = response.data.mode || "fallback"; modelStatus.value = `预测完成，${prediction.value.length} 个时间点`; } catch (err: any) { modelStatus.value = err?.response?.data?.detail || "预测失败"; } finally { busy.value = false; } }
-async function loadModel() { const response = await api.post("/prediction/load"); modelStatus.value = response.data.message; }
-async function trainModel() { busy.value = true; try { await ensureCalculated(); const response = await api.post("/prediction/train", { records: records.value }); modelStatus.value = response.data.message || (response.data.trained ? "模型训练完成" : "已切换备用模式"); } catch (err: any) { modelStatus.value = err?.response?.data?.detail || "模型训练失败"; } finally { busy.value = false; } }
-async function compareTech() { busy.value = true; try { const response = await api.post("/technology/compare", { tech_list: selectedTechs.value, records: records.value, water_flow: 10000 }); techResult.value = response.data.records || []; status.value = "技术对比分析完成"; } catch (err: any) { status.value = err?.response?.data?.detail || "技术对比失败"; } finally { busy.value = false; } }
-async function loadFactors() { const response = await api.get("/factors"); factors.value = response.data.records || []; if (!factors.value.length) factors.value = [{ factor_type: "电力", factor_value: 0.5366, unit: "kgCO2/kWh", region: "中国", data_source: "默认示范值" }]; const history = await api.get("/factors/history", { params: { factor_type: "电力", region: "中国" } }); factorHistory.value = history.data.records || []; }
-async function updateFactor() { await api.post("/factors", { factor_type: factorType.value, factor_value: factorValue.value, unit: factorType.value === "电力" ? "kgCO2/kWh" : "kgCO2/kg", region: "中国", effective_date: `${factorYear.value}-01-01`, expiry_date: `${factorYear.value}-12-31`, data_source: "用户输入", description: `${factorYear.value}年${factorType.value}排放因子`, change_reason: "手动更新" }); status.value = `已更新 ${factorType.value}`; await loadFactors(); }
+async function calculateStages() {
+  busy.value = true; status.value = "正在执行直接、间接与工艺单元核算…";
+  try {
+    if (!data.hasData) await data.simulate();
+    await api.post("/carbon/direct", { records: data.records });
+    await api.post("/carbon/indirect", { records: data.records });
+    await data.calculate();
+    status.value = `三阶段核算完成，共 ${data.calculated.length} 条记录`;
+    if (path.value === "account") await loadMetrics();
+  } catch (error) { status.value = errorText(error, "核算失败"); }
+  finally { busy.value = false; }
+}
+async function loadMetrics() {
+  if (!data.hasData) return;
+  const response = await api.post("/carbon/metrics", { records: data.records, tech_applied: accountTechs.value });
+  accountMetrics.value = response.data || {};
+}
+async function runOptimization() {
+  busy.value = true;
+  try {
+    await ensureCalculated();
+    optimization.value = (await api.post("/optimization/analyze", { records: data.records, target_reduction: .1, scenario: { aeration_adjust: settings.aerationAdjust, pac_adjust: settings.pacAdjust, sludge_ratio: settings.sludgeRatio }, sensitivity_parameter: "电耗(kWh)" })).data;
+    status.value = "参数优化、情景、敏感性及建议分析完成";
+  } catch (error) { status.value = errorText(error, "优化分析失败"); }
+  finally { busy.value = false; }
+}
+async function loadModel() {
+  try { modelStatus.value = (await api.post("/prediction/load")).data.message; }
+  catch (error) { modelStatus.value = errorText(error, "模型加载失败"); }
+}
+async function trainModel() {
+  busy.value = true;
+  try { await ensureCalculated(); const response = await api.post("/prediction/train", { records: data.records }); modelStatus.value = response.data.message || "模型训练完成"; }
+  catch (error) { modelStatus.value = errorText(error, "模型训练失败"); }
+  finally { busy.value = false; }
+}
+async function runPrediction() {
+  busy.value = true;
+  try {
+    await ensureCalculated();
+    const response = await api.post("/prediction/predict", { records: data.records, months: predictionMonths.value });
+    prediction.value = response.data.records || []; historyPrediction.value = response.data.history_records || [];
+    predictionRange.value = response.data.prediction_range || {}; historyRange.value = response.data.history_range || {};
+    predictionMode.value = response.data.mode || "fallback"; modelStatus.value = response.data.message;
+    status.value = `预测完成，共 ${prediction.value.length} 个日度时间点`;
+  } catch (error) { modelStatus.value = errorText(error, "预测失败"); }
+  finally { busy.value = false; }
+}
+async function compareTech() {
+  if (!selectedTechs.value.length) { status.value = "请至少选择一种技术"; return; }
+  busy.value = true;
+  try { techResult.value = (await api.post("/technology/compare", { tech_list: selectedTechs.value, records: data.records, water_flow: 10000 })).data.records || []; status.value = "技术对比分析完成"; }
+  catch (error) { status.value = errorText(error, "技术对比失败"); }
+  finally { busy.value = false; }
+}
+async function loadFactors() {
+  try {
+    const response = await api.get("/factors"); factors.value = response.data.records || []; fallbackMode.value = Boolean(response.data.fallback_mode);
+    factorHistory.value = (await api.get("/factors/history", { params: { factor_type: "电力", region: "中国" } })).data.records || [];
+    status.value = `已加载 ${factors.value.length} 条因子`;
+  } catch (error) { status.value = errorText(error, "因子库加载失败"); }
+}
+async function updateFactor() {
+  if (fallbackMode.value) return;
+  busy.value = true;
+  try {
+    const units: Record<string, string> = { 电力: "kgCO2/kWh", N2O: "kgCO2/kgN2O", CH4: "kgCO2/kgCH4" };
+    await api.post("/factors", { factor_type: factorType.value, factor_value: factorValue.value, unit: units[factorType.value] || "kgCO2/kg", region: "中国", effective_date: `${factorYear.value}-01-01`, expiry_date: `${factorYear.value}-12-31`, data_source: "用户输入（需核对权威来源）", description: `${factorYear.value}年${factorType.value}排放因子`, change_reason: "因子库页面手动更新" });
+    await loadFactors(); status.value = `已更新 ${factorType.value} ${factorYear.value} 年因子`;
+  } catch (error) { status.value = errorText(error, "因子更新失败"); }
+  finally { busy.value = false; }
+}
 function exportFactors() { window.open(`${api.defaults.baseURL}/factors/export?format=${exportFormat.value}`, "_blank"); }
-async function sendChat() { const text = chatQuestion.value.trim(); if (!text) return; chatMessages.value.push({ role: "user", content: text }); chatQuestion.value = ""; const response = await api.post("/chat", { message: text }); chatMessages.value.push({ role: "assistant", content: response.data.response || "暂无回答" }); }
-function formulaCalculate() { try { const fn = Function(...Object.keys(formulaValue.value), `return (${customFormula.value.expression})`); formulaResult.value = n(fn(...Object.values(formulaValue.value))); status.value = `公式 ${customFormula.value.name} 计算完成`; } catch (err: any) { formulaResult.value = null; status.value = `公式计算错误：${err.message}`; } }
-async function loadGame() { const response = await api.get("/game/state"); level.value = response.data.level || {}; gameOrder.value = []; gameResult.value = ""; }
-function addGameItem(item: Record<string, any>) { if (!gameOrder.value.some((entry) => entry.name === item.name)) gameOrder.value.push(item); }
-function dropGameItem() { if (draggingGame.value === null) return; const item = level.value.correct?.[draggingGame.value]; if (item) addGameItem(item); draggingGame.value = null; }
-async function submitGame() { const response = await api.post("/game/submit", { level: level.value.id ? level.value.id - 1 : 0, order: gameOrder.value.map((item) => item.name) }); gameResult.value = response.data.correct ? "🎉 恭喜！完全正确！本关已通过！" : "❌ 顺序还不正确，请根据提示继续调整"; }
-async function nextGame() { await api.post("/game/next"); await loadGame(); }
-async function resetGame() { await api.post("/game/reset"); await loadGame(); }
-watch(path, async (next) => { if (next === "factors") await loadFactors(); if (next === "game") await loadGame(); if (next === "assistant") { const response = await api.get("/chat/history"); chatMessages.value = response.data.messages || []; } }, { immediate: true });
-onMounted(() => { if (path.value === "factors") loadFactors(); });
+async function evaluateFormula() {
+  try { const response = await api.post("/formulas/evaluate", { ...customFormula.value, variables: formulaVariables.value }); formulaResult.value = n(response.data.result?.result); formulaHistory.value = response.data.history || []; status.value = `公式“${customFormula.value.name}”已计算并保存`; }
+  catch (error) { formulaResult.value = null; status.value = errorText(error, "公式计算失败"); }
+}
+async function loadFormulaHistory() { try { formulaHistory.value = (await api.get("/formulas/history")).data.history || []; } catch { /* visible on calculation */ } }
+watch(path, next => { status.value = ""; if (next === "factors") void loadFactors(); if (next === "account") void loadFormulaHistory(); }, { immediate: true });
+watch(accountTechs, () => { if (path.value === "account" && data.hasData) void loadMetrics(); });
 </script>
 <template>
   <section class="page parity-page">
-    <header class="parity-heading"><div><span class="section-kicker">系统工作台 / {{ title }}</span><h2>{{ title }}</h2></div><span v-if="data.hasData" class="data-badge">{{ data.dataSource }}</span></header>
+    <header class="parity-heading"><div><span class="section-kicker">原系统功能 / 完整迁移</span><h2>{{ title }}</h2></div><span class="data-badge">{{ data.dataSource }}</span></header>
     <div v-if="path === 'footprint'" class="parity-grid two-col">
-      <article class="panel chart-panel"><div class="panel-heading"><h3>工艺全流程甲烷排放热力图</h3><button @click="calculate" :disabled="busy">执行甲烷核算</button></div><p v-if="!data.hasData" class="empty-copy">请从“数据输入与设置”上传运行数据，或点击生成模拟数据。</p><div v-else class="heatmap"><div v-for="item in zoneTotals" :key="item.name" class="heat-cell" :style="{ '--heat': `${20 + 80 * item.value / maxZone}%` }"><strong>{{ item.name }}</strong><b>{{ item.value.toFixed(1) }}</b><small>kgCO2eq</small></div></div></article>
-      <article class="panel chart-panel"><h3>甲烷动态追踪图谱</h3><div class="flow-chart"><div v-for="(item,index) in ranking" :key="item.name" class="flow-row"><span>{{ item.name }}</span><i :style="{ width: `${Math.max(5, item.value / maxZone * 100)}%` }"/><b>{{ item.value.toFixed(1) }}</b><em v-if="index < ranking.length - 1">↓</em></div></div></article>
-      <article class="panel full-width"><h3>甲烷排放效率排行榜</h3><table class="data-table"><thead><tr><th>排名</th><th>工艺区域</th><th>排放量（kgCO2eq）</th><th>相对占比</th></tr></thead><tbody><tr v-for="(item,index) in ranking" :key="item.name"><td>{{ index + 1 }}</td><td>{{ item.name }}</td><td>{{ item.value.toFixed(2) }}</td><td>{{ (item.value / Math.max(1, sum('total_CO2eq')) * 100).toFixed(1) }}%</td></tr></tbody></table></article>
+      <article class="panel full-width"><div class="panel-heading"><h3>直接、间接与工艺单元核算</h3><button :disabled="busy" @click="calculateStages">{{ busy ? '核算中…' : '执行三阶段甲烷核算' }}</button></div><div class="kpi-grid"><div><small>N₂O＋CH₄ 直接排放</small><strong>{{ fmt(directTotal) }}</strong><span>kgCO2eq</span></div><div><small>能耗＋药耗间接排放</small><strong>{{ fmt(indirectTotal) }}</strong><span>kgCO2eq</span></div><div><small>工艺单元总排放</small><strong>{{ fmt(sum('total_CO2eq')) }}</strong><span>kgCO2eq</span></div></div></article>
+      <article class="panel"><h3>六区全流程排放热力图</h3><p v-if="!calculated.length" class="empty-copy">请先上传运行数据，或执行核算自动生成模拟数据。</p><div v-else class="heatmap"><div v-for="item in zoneTotals" :key="item.name" class="heat-cell" :style="{ opacity: .5 + .5 * item.value / maxZone }"><strong>{{ item.name }}</strong><b>{{ fmt(item.value) }}</b><small>kgCO2eq</small></div></div></article>
+      <article class="panel"><h3>甲烷动态追踪 Sankey 图</h3><SankeyChart v-if="calculated.length" :values="zoneTotals" /><p v-else class="empty-copy">核算后显示真实工艺流向。</p></article>
+      <article class="panel full-width"><h3>甲烷排放效率排行榜</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>排名</th><th>工艺区域</th><th>排放量（kgCO2eq）</th><th>占比</th><th>处理效率</th></tr></thead><tbody><tr v-for="(item, index) in ranking" :key="item.name"><td>{{ index + 1 }}</td><td>{{ item.name }}</td><td>{{ fmt(item.value) }}</td><td>{{ fmt(item.value / Math.max(sum('total_CO2eq'), 1) * 100, 1) }}%</td><td>{{ fmt(sum('处理水量(m³)') / Math.max(item.value, 1)) }} m³/kgCO2eq</td></tr></tbody></table></div></article>
     </div>
-    <div v-else-if="path === 'account'" class="parity-grid"><article class="panel full-width"><div class="panel-heading"><h3>甲烷账户收支明细（当月）</h3><button @click="calculate" :disabled="busy">执行原模块计算</button></div><p v-if="!data.hasData" class="empty-copy">请先加载运行数据。</p><table v-else class="data-table"><thead><tr><th>工艺单元</th><th>甲烷流入</th><th>甲烷流出</th><th>净排放</th></tr></thead><tbody><tr v-for="item in accountRows" :key="item.name"><td>{{ item.name }}</td><td>{{ item.inflow.toFixed(2) }}</td><td>{{ item.value.toFixed(2) }}</td><td :class="item.net >= 0 ? 'positive' : 'negative'">{{ item.net.toFixed(2) }}</td></tr></tbody></table></article><article class="panel"><h3>自定义公式计算器</h3><label>公式名称<input v-model="customFormula.name" /></label><label>公式表达式<input v-model="customFormula.expression" /></label><button @click="formulaCalculate">计算公式</button><p v-if="formulaResult !== null" class="result-copy">计算结果：{{ formulaResult.toFixed(4) }}</p></article><article class="panel"><h3>计算变量</h3><div class="field-grid"><label v-for="(_,key) in formulaValue" :key="key">{{ key }}<input v-model.number="formulaValue[key]" type="number" /></label></div></article></div>
-    <div v-else-if="path === 'optimization'" class="parity-grid two-col"><article class="panel full-width"><div class="panel-heading"><h3>优化与决策支持</h3><button @click="runOptimization" :disabled="busy">运行优化分析</button></div><p v-if="!data.hasData" class="empty-copy">请先加载运行数据。</p><div v-else class="optimization-layout"><div class="bar-compare"><div><span>优化前</span><i/><b>{{ n(optimization?.baseline_emission || sum('total_CO2eq')).toFixed(1) }}</b></div><div><span>优化后</span><i class="after"/><b>{{ n(optimization?.optimized_emission || scenario?.scenario_emission || sum('total_CO2eq')).toFixed(1) }}</b></div></div><div class="recommendation"><h4>工艺调整建议</h4><p>优先检查曝气系统效率，优化曝气量与污泥回流比；深度处理区应避免过量加药。</p><p v-if="optimization">优化减排：{{ n(optimization.reduction).toFixed(2) }} kgCO2eq（{{ n(optimization.reduction_percent).toFixed(1) }}%）</p><p v-if="scenario">示范场景减排：{{ n(scenario.reduction).toFixed(2) }} kgCO2eq（{{ n(scenario.reduction_percent).toFixed(1) }}%）</p></div></div></article></div>
-    <div v-else-if="path === 'prediction'" class="parity-grid"><article class="panel full-width"><h3>甲烷排放趋势预测</h3><div class="action-row"><button @click="loadModel">加载预训练模型</button><button @click="trainModel" :disabled="busy">训练新模型</button><label>预测时长<select v-model.number="predictionMonths"><option :value="1">1</option><option :value="3">3</option><option :value="6">6</option><option :value="12">12</option></select>个月</label><button @click="runPrediction" :disabled="busy">进行预测</button></div><p class="status-line">模型状态：{{ modelStatus }} <span v-if="predictionMode">（{{ predictionMode }}）</span></p><div v-if="prediction.length" class="line-chart"><div v-for="(row,index) in prediction.slice(0, 36)" :key="index" class="line-point" :style="{ left: `${index / Math.max(1, Math.min(35, prediction.length - 1)) * 96 + 2}%`, bottom: `${n(row.predicted_CO2eq || row.predicted_emission || row.value) / predictionMax * 82 + 8}%` }"/></div><table v-if="prediction.length" class="data-table"><thead><tr><th>日期</th><th>预测甲烷排放</th><th>下限</th><th>上限</th></tr></thead><tbody><tr v-for="row in prediction.slice(0, 12)" :key="String(row.date || row.ds)"><td>{{ row.date || row.ds || "未来时间点" }}</td><td>{{ n(row.predicted_CO2eq || row.predicted_emission || row.value).toFixed(2) }}</td><td>{{ n(row.lower_bound).toFixed(2) }}</td><td>{{ n(row.upper_bound).toFixed(2) }}</td></tr></tbody></table></article></div>
-    <div v-else-if="path === 'technology'" class="parity-grid"><article class="panel full-width"><h3>甲烷减排技术对比分析</h3><div class="check-grid"><label v-for="tech in techOptions" :key="tech"><input v-model="selectedTechs" type="checkbox" :value="tech" />{{ tech }}</label></div><button @click="compareTech" :disabled="busy">运行技术对比分析</button><div v-if="techResult.length" class="tech-results"><div v-for="row in techResult" :key="String(row.技术名称 || row.name)" class="tech-card"><strong>{{ row.技术名称 || row.name }}</strong><i/><span>{{ n(row.减排量_kgCO2eq || row.reduction || row.carbon_reduction).toFixed(1) }} kgCO2eq</span></div></div><div class="offset-grid"><label>沼气发电量(kWh)<input v-model.number="formulaValue.energy" type="number" /></label><label>光伏发电量(kWh)<input v-model.number="formulaValue.water_flow" type="number" /></label><label>热泵节能量(kWh)<input v-model.number="formulaValue.chemicals" type="number" /></label><strong>总甲烷抵消量：{{ (formulaValue.energy * 2.5 + formulaValue.water_flow * .85 + formulaValue.chemicals * 1.2).toFixed(2) }} kgCO2eq</strong></div></article></div>
-    <div v-else-if="path === 'factors'" class="parity-grid two-col"><article class="panel full-width"><div class="panel-heading"><h3>甲烷排放因子库管理</h3><button @click="loadFactors">刷新因子</button></div><table class="data-table"><thead><tr><th>因子类型</th><th>因子值</th><th>单位</th><th>地区</th><th>来源</th></tr></thead><tbody><tr v-for="factor in factors" :key="`${factor.factor_type}-${factor.effective_date}`"><td>{{ factor.factor_type }}</td><td>{{ factor.factor_value }}</td><td>{{ factor.unit }}</td><td>{{ factor.region || "中国" }}</td><td>{{ factor.data_source || "待核实" }}</td></tr></tbody></table></article><article class="panel"><h3>更新排放因子</h3><label>因子类型<select v-model="factorType"><option>电力</option><option>PAC</option><option>PAM</option><option>N2O</option><option>CH4</option><option>臭氧</option></select></label><label>因子值<input v-model.number="factorValue" type="number" step="0.0001" /></label><label>生效年份<input v-model.number="factorYear" type="number" /></label><button @click="updateFactor">更新因子</button></article><article class="panel"><h3>历史与导出</h3><div class="history-bars"><i v-for="item in factorHistory" :key="String(item.effective_date)" :style="{ height: `${Math.min(100, n(item.factor_value) * 100)}%` }"/></div><div class="action-row"><select v-model="exportFormat"><option value="csv">CSV</option><option value="excel">Excel</option></select><button @click="exportFactors">导出因子数据</button></div></article></div>
-    <div v-else-if="path === 'assistant'" class="parity-grid two-col"><article class="panel assistant-page"><h3>🤖 数字人助手</h3><p class="assistant-welcome">你好，我是烷仔，你的污水处理智能助手。</p><div class="quick-questions"><button v-for="question in ['水厂有哪些工艺流程？','如何优化工艺降低排放？','有哪些减排技术？','甲烷排放是如何计算的？','LSTM预测如何使用？']" :key="question" @click="chatQuestion = question; sendChat()">{{ question }}</button></div><div class="chat-history"><p v-for="(message,index) in chatMessages" :key="index" :class="message.role">{{ message.content }}</p></div><form @submit.prevent="sendChat"><input v-model="chatQuestion" placeholder="输入你的问题..." /><button>发送</button></form></article><article class="panel"><h3>快捷状态</h3><p>Coze配置缺失时，页面会显示后端的明确配置提示，不会伪造回答。</p><button @click="chatMessages = []">清空历史</button></article></div>
-    <div v-else class="game-page panel"><div class="panel-heading"><h3>🎮 AI实验室·污水处理闯关</h3><span>{{ level.name }}</span></div><div class="game-board"><section class="game-pool"><h4>组件库</h4><button v-for="(item,index) in level.correct" :key="item.name" draggable="true" @dragstart="draggingGame = index" @click="addGameItem(item)">{{ item.label }}</button></section><section class="game-flow" @dragover.prevent @drop="dropGameItem"><h4>流程区</h4><div v-for="(item,index) in gameOrder" :key="`${item.name}-${index}`" class="game-chip">{{ index + 1 }}. {{ item.label }}</div><p v-if="!gameOrder.length">将左侧组件拖入这里，或点击组件添加</p></section></div><div class="action-row"><button @click="submitGame">提交</button><button @click="gameOrder = []">重置</button><button @click="gameOrder.pop()">撤销上一步</button><button @click="nextGame">下一关</button><button @click="resetGame">重新开始</button></div><p class="game-result" :class="{ success: gameResult.includes('🎉') }">{{ gameResult }}</p></div>
-    <p class="status">{{ status }}</p>
+    <div v-else-if="path === 'account'" class="parity-grid">
+      <article class="panel full-width"><div class="panel-heading"><h3>甲烷账户八项指标</h3><button :disabled="busy" @click="calculateStages">更新账户核算</button></div><div class="check-grid"><label v-for="tech in ['沼气发电','光伏发电','热泵技术','污泥资源化']" :key="tech"><input v-model="accountTechs" type="checkbox" :value="tech" />{{ tech }}</label></div><div class="kpi-grid four"><div v-for="metric in metricEntries" :key="metric.key"><small>{{ metric.label }}</small><strong>{{ fmt(metric.value) }}</strong></div></div></article>
+      <article class="panel full-width"><h3>当月各工艺区收支明细</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>工艺区</th><th>排放流入</th><th>技术抵消</th><th>净排放</th><th>排放占比</th></tr></thead><tbody><tr v-for="item in accountRows" :key="item.name"><td>{{ item.name }}</td><td>{{ fmt(item.value) }}</td><td>{{ fmt(item.offset) }}</td><td>{{ fmt(item.net) }}</td><td>{{ fmt(item.share, 1) }}%</td></tr></tbody></table></div></article>
+      <article class="panel full-width"><h3>账户排放趋势</h3><TrendChart v-if="accountTrend.length" :points="accountTrend" :height="240" /><p v-else class="empty-copy">执行账户核算后显示趋势。</p></article>
+      <article class="panel"><h3>自定义公式计算器</h3><label>公式名称<input v-model="customFormula.name" /></label><label>数学表达式<input v-model="customFormula.expression" /></label><p class="field-help">支持加减乘除、括号及 sqrt、log、min、max 等白名单函数。</p><button :disabled="!customFormula.name || !customFormula.expression" @click="evaluateFormula">计算并保存公式</button><p v-if="formulaResult !== null" class="result-copy">计算结果：{{ fmt(formulaResult, 6) }}</p></article>
+      <article class="panel"><h3>计算变量</h3><div class="field-grid three"><label v-for="(_, key) in formulaVariables" :key="key">{{ key }}<input v-model.number="formulaVariables[key]" type="number" /></label></div></article>
+      <article class="panel full-width"><h3>公式保存与计算历史</h3><p v-if="!formulaHistory.length" class="empty-copy">尚无服务端计算历史。</p><div v-else class="table-scroll"><table class="data-table"><thead><tr><th>名称</th><th>表达式</th><th>结果</th><th>计算时间</th></tr></thead><tbody><tr v-for="(item, index) in [...formulaHistory].reverse().slice(0, 10)" :key="index"><td>{{ item.name }}</td><td><code>{{ item.expression }}</code></td><td>{{ fmt(item.result, 6) }}</td><td>{{ item.calculated_at }}</td></tr></tbody></table></div></article>
+    </div>
+    <div v-else-if="path === 'optimization'" class="parity-grid">
+      <article class="panel full-width"><div class="panel-heading"><h3>参数优化、情景与敏感性分析</h3><button :disabled="busy" @click="runOptimization">{{ busy ? '分析中…' : '运行完整优化分析' }}</button></div><p class="field-help">当前参数：曝气 {{ settings.aerationAdjust }}% · PAC {{ settings.pacAdjust }}% · 污泥回流比 {{ settings.sludgeRatio }}</p><div v-if="optimization" class="kpi-grid four"><div><small>优化前排放</small><strong>{{ fmt(optimization.parameter_optimization?.baseline_emission) }}</strong></div><div><small>优化后排放</small><strong>{{ fmt(optimization.parameter_optimization?.optimized_emission) }}</strong></div><div><small>情景减排率</small><strong>{{ fmt(optimization.scenario?.reduction_percent) }}%</strong></div><div><small>目标 10% 达成</small><strong>{{ strategies.some(item => item['达到目标']) ? '是' : '否' }}</strong></div></div><p v-else class="empty-copy">加载数据后运行原 OptimizationEngine 完整分析。</p></article>
+      <article class="panel full-width"><h3>优化策略比较</h3><div v-if="strategies.length" class="table-scroll"><table class="data-table"><thead><tr><th>策略</th><th>优化后排放</th><th>减排量</th><th>减排率</th><th>目标达成</th></tr></thead><tbody><tr v-for="item in strategies" :key="item.name"><td>{{ item.name }}</td><td>{{ fmt(item['优化后排放_kgCO2eq']) }}</td><td>{{ fmt(item['减排量_kgCO2eq']) }}</td><td>{{ fmt(item['减排率_%']) }}%</td><td>{{ item['达到目标'] ? '已达成' : '未达成' }}</td></tr></tbody></table></div><p v-else class="empty-copy">尚无策略比较结果。</p></article>
+      <article class="panel"><h3>电耗敏感性：减排率变化</h3><TrendChart v-if="sensitivityPoints.length" :points="sensitivityPoints" :height="240" color="#e7b96b" /><p v-else class="empty-copy">分析后显示敏感性曲线。</p></article>
+      <article class="panel"><h3>工艺调整与工程措施</h3><div v-for="(item, index) in optimization?.adjustments || []" :key="index" class="recommendation"><strong>{{ item['单元'] }} · {{ item['问题'] }}</strong><p>{{ item['建议'] }}</p><small>预期减排：{{ item['预期减排'] }}</small></div><ul class="measure-list"><li v-for="item in optimization?.engineering_measures || []" :key="item">{{ item }}</li></ul><p v-if="!optimization" class="empty-copy">分析后显示原模块建议。</p></article>
+    </div>
+    <div v-else-if="path === 'prediction'" class="parity-grid">
+      <article class="panel full-width"><h3>模型管理与趋势预测</h3><div class="action-row"><button @click="loadModel">加载预训练模型</button><button :disabled="busy" @click="trainModel">训练新模型</button><label>预测时长<select v-model.number="predictionMonths"><option :value="1">1 个月</option><option :value="3">3 个月</option><option :value="6">6 个月</option><option :value="12">12 个月</option></select></label><button :disabled="busy" @click="runPrediction">{{ busy ? '处理中…' : '进行预测' }}</button></div><p class="status-line">模型状态：{{ modelStatus }} <span v-if="predictionMode">（{{ predictionMode === 'tensorflow' ? '真实 LSTM' : '备用统计模式' }}）</span></p><div class="range-grid"><span>历史范围：{{ historyRange.start || '未预测' }} 至 {{ historyRange.end || '—' }}</span><span>预测范围：{{ predictionRange.start || '未预测' }} 至 {{ predictionRange.end || '—' }}</span></div></article>
+      <article v-if="prediction.length" class="panel"><h3>历史排放序列</h3><TrendChart :points="historicalPoints" :height="260" /></article><article v-if="prediction.length" class="panel"><h3>未来预测序列</h3><TrendChart :points="predictionPoints" :height="260" color="#e7b96b" /></article><article v-if="!prediction.length" class="panel full-width"><h3>历史与预测双序列趋势</h3><p class="empty-copy">选择预测时长并点击“进行预测”。</p></article>
+      <article class="panel full-width"><h3>预测结果表</h3><div v-if="prediction.length" class="table-scroll prediction-table"><table class="data-table"><thead><tr><th>日期</th><th>预测排放（kgCO2eq）</th><th>下限</th><th>上限</th></tr></thead><tbody><tr v-for="row in prediction" :key="String(row['日期'] || row.ds)"><td>{{ String(row['日期'] || row.ds || '').slice(0, 10) }}</td><td>{{ fmt(row.predicted_CO2eq || row.predicted_emission || row.value) }}</td><td>{{ fmt(row.lower_bound) }}</td><td>{{ fmt(row.upper_bound) }}</td></tr></tbody></table></div><p v-else class="empty-copy">暂无预测记录。</p></article>
+    </div>
+    <div v-else-if="path === 'technology'" class="parity-grid">
+      <article class="panel full-width"><h3>六种可选减排技术</h3><div class="tech-description-grid"><div v-for="tech in techOptions" :key="tech"><strong>{{ tech }}</strong><p>{{ techDescriptions[tech] }}</p></div></div></article>
+      <article class="panel full-width"><h3>技术对比分析</h3><div class="check-grid six"><label v-for="tech in techOptions" :key="tech"><input v-model="selectedTechs" type="checkbox" :value="tech" />{{ tech }}</label></div><button :disabled="busy" @click="compareTech">运行技术对比分析</button><div v-if="techResult.length" class="table-scroll"><table class="data-table"><thead><tr><th v-for="column in techColumns" :key="column">{{ column }}</th></tr></thead><tbody><tr v-for="row in techResult" :key="row['技术名称']"><td v-for="column in techColumns" :key="column">{{ typeof row[column] === 'number' ? fmt(row[column]) : row[column] }}</td></tr></tbody></table></div></article>
+      <article class="panel"><h3>技术适用性详情</h3><label>选择技术<select v-model="selectedTech"><option v-for="tech in techOptions" :key="tech">{{ tech }}</option></select></label><p>{{ techDescriptions[selectedTech] }}</p><dl class="tech-detail-list"><template v-for="(label, index) in techDetailLabels" :key="label"><dt>{{ label }}</dt><dd>{{ techDetails[selectedTech][index] }}</dd></template></dl></article>
+      <article class="panel"><h3>甲烷抵消计算</h3><div class="field-grid"><label>沼气发电量（kWh）<input v-model.number="offsets.biogas" min="0" type="number" /></label><label>光伏发电量（kWh）<input v-model.number="offsets.solar" min="0" type="number" /></label><label>热泵节能量（kWh）<input v-model.number="offsets.heatpump" min="0" type="number" /></label><label>污泥资源化量（kgDS）<input v-model.number="offsets.sludge" min="0" type="number" /></label></div><p class="offset-total">总甲烷抵消量<strong>{{ fmt(totalOffset) }} kgCO2eq</strong></p></article>
+    </div>
+    <div v-else-if="path === 'factors'" class="parity-grid">
+      <article class="panel full-width"><div class="panel-heading"><h3>排放因子库</h3><button @click="loadFactors">刷新因子</button></div><div class="kpi-grid"><div><small>运行模式</small><strong>{{ fallbackMode ? '回退只读' : 'SQLite 可更新' }}</strong></div><div><small>因子总数</small><strong>{{ factors.length }}</strong></div><div><small>数据来源</small><strong>数据库记录／用户输入</strong></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>类型</th><th>因子值</th><th>单位</th><th>地区</th><th>生效日期</th><th>来源</th><th>说明</th></tr></thead><tbody><tr v-for="factor in factors" :key="`${factor.factor_type}-${factor.effective_date}`"><td>{{ factor.factor_type }}</td><td>{{ factor.factor_value }}</td><td>{{ factor.unit }}</td><td>{{ factor.region }}</td><td>{{ factor.effective_date }}</td><td>{{ factor.data_source }}</td><td>{{ factor.description }}</td></tr></tbody></table></div><p class="field-help">来源以表内记录为准；趋势估算不等同于实时官方发布，手动输入需自行核对权威出处。</p></article>
+      <article class="panel"><h3>更新排放因子</h3><label>因子类型<select v-model="factorType"><option v-for="type in ['电力','PAC','PAM','次氯酸钠','臭氧','N2O','CH4']" :key="type">{{ type }}</option></select></label><label>因子值<input v-model.number="factorValue" type="number" step="0.0001" /></label><label>生效年份<select v-model.number="factorYear"><option v-for="year in [2020,2021,2022,2023,2024,2025]" :key="year" :value="year">{{ year }}</option></select></label><button :disabled="fallbackMode || busy" @click="updateFactor">更新因子</button><p v-if="fallbackMode" class="status-line">数据库不可用，当前禁止更新。</p></article>
+      <article class="panel"><h3>电力因子历史趋势</h3><TrendChart v-if="factorTrend.length" :points="factorTrend" :height="200" /><p v-else class="empty-copy">暂无电力因子历史。</p><div class="action-row"><select v-model="exportFormat" aria-label="导出格式"><option value="csv">CSV</option><option value="excel">Excel</option></select><button @click="exportFactors">导出因子数据</button></div></article>
+    </div>
+    <p class="status" aria-live="polite">{{ status }}</p>
   </section>
 </template>

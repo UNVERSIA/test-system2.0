@@ -11,6 +11,8 @@ import {
 const store = useVirtualPlantStore();
 const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
+const sceneError = ref("");
+const sceneReady = ref(false);
 const labels = ref<
   {
     id: string;
@@ -537,8 +539,8 @@ function birdView() {
 }
 defineExpose({ resetView, topView, birdView });
 
-onMounted(() => {
-  if (!host.value || !canvas.value || !store.config) return;
+function initializeScene() {
+  if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x091118);
   scene.fog = new THREE.FogExp2(0x091118, 0.012);
@@ -594,7 +596,7 @@ onMounted(() => {
       pipeObjects.forEach((item) => {
         if (item.userData.curve) {
           item.userData.offset =
-            (item.userData.offset + dt * 0.08 * (store.state?.speed || 1)) % 1;
+            (item.userData.offset + dt * 0.08 * (store.waterFlowSpeed / 10000) * (store.state?.speed || 1)) % 1;
           item.position.copy(
             item.userData.curve.getPoint(item.userData.offset),
           );
@@ -632,7 +634,17 @@ onMounted(() => {
     renderer.render(scene, camera);
   };
   animate();
-});
+  sceneReady.value = true;
+}
+function retryScene() {
+  cancelAnimationFrame(frame);
+  renderer?.dispose();
+  sceneError.value = "";
+  sceneReady.value = false;
+  try { initializeScene(); }
+  catch { sceneError.value = "三维渲染初始化失败。请启用浏览器硬件加速，或使用页面右侧工艺区列表查看和编辑参数。"; }
+}
+onMounted(retryScene);
 watch(() => store.state, updateVisualState, { deep: false });
 watch(() => [store.selectedUnitId, store.showPipelines], updateVisualState);
 watch(() => store.showLabels, updateLabels);
@@ -653,7 +665,8 @@ onUnmounted(() => {
 
 <template>
   <div ref="host" class="vp-scene-host" data-testid="virtual-plant-scene">
-    <canvas ref="canvas" aria-label="虚拟水厂三维场景" />
+    <canvas ref="canvas" aria-label="虚拟水厂三维场景" :class="{ ready: sceneReady }" />
+    <div v-if="!sceneReady" class="vp-scene-placeholder"><strong>{{ sceneError ? '三维场景未能启动' : '正在构建水厂三维场景…' }}</strong><p>{{ sceneError || '正在初始化设备、水面、工艺管线与灯光。' }}</p><button v-if="sceneError" @click="retryScene">重试三维渲染</button><div v-if="sceneError" class="vp-fallback-units"><button v-for="unit in store.config?.units || []" :key="unit.id" @click="store.selectUnit(unit.id)">{{ unit.name }}</button></div></div>
     <div class="vp-scene-vignette" />
     <button
       v-for="label in labels"

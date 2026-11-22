@@ -14,6 +14,7 @@ export const useWanziStore = defineStore('wanzi', () => {
   const position = ref<{ x: number; y: number } | null>(readJson(POSITION_KEY, null))
   const messages = ref<WanziMessage[]>(readJson(MESSAGES_KEY, []))
   const sending = ref(false)
+  const conversationId = ref(localStorage.getItem('wanzi-conversation-vue') || '')
   const error = ref('')
   const modelUrl = '/assets/models/wanzi_web.glb'
   const greeting = '你好呀，我是烷仔！有什么污水处理问题都可以问我。'
@@ -30,8 +31,12 @@ export const useWanziStore = defineStore('wanzi', () => {
     const clean = text.trim(); if (!clean || sending.value) return
     error.value = ''; addMessage('user', clean); sending.value = true
     try {
-      const response = await api.post('/chat', { message: clean })
-      const data = response.data as { response?: string; error?: string }
+      const response = await api.post('/chat', { message: clean, conversation_id: conversationId.value || undefined })
+      const data = response.data as { response?: string; error?: string; conversation_id?: string }
+      if (data.conversation_id) {
+        conversationId.value = data.conversation_id
+        localStorage.setItem('wanzi-conversation-vue', data.conversation_id)
+      }
       if (data.error === 'coze_configuration') addMessage('assistant', '智能体服务尚未配置，请在本地环境变量中配置')
       else if (data.response) addMessage('assistant', data.response)
       else addMessage('assistant', '连接智能体时出现问题，请稍后重试。')
@@ -40,7 +45,7 @@ export const useWanziStore = defineStore('wanzi', () => {
   }
   async function clearHistory() {
     try { await api.delete('/chat/history') } catch { /* Local history must remain clear even if the backend is unavailable. */ }
-    messages.value = []; error.value = ''; persist()
+    messages.value = []; error.value = ''; conversationId.value = ''; localStorage.removeItem('wanzi-conversation-vue'); persist()
   }
-  return { stage, position, messages, sending, error, modelUrl, greeting, hasMessages, setPosition, setStage, openPet, openChat, closeChat, restoreOrb, sendMessage, clearHistory }
+  return { stage, position, messages, sending, conversationId, error, modelUrl, greeting, hasMessages, setPosition, setStage, openPet, openChat, closeChat, restoreOrb, sendMessage, clearHistory }
 })

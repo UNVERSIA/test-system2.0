@@ -7,7 +7,7 @@ from app.data_ingestion.schemas import NormalizedRecord, QualityReport, ReplaySe
 
 from .engine import SimulationEngine
 from .replay import ReplayEngine
-from .schemas import DataMode, EquipmentUpdateRequest, PlantConfig, PlantState
+from .schemas import DataMode, EquipmentUpdateRequest, PlantConfig, PlantState, ProcessUnitUpdateRequest
 
 
 class VirtualPlantService:
@@ -70,6 +70,11 @@ class VirtualPlantService:
         if self.replay_engine:
             raise ValueError("UPLOADED模式不加载DEMO场景；请先切回DEMO")
         return self.demo.load_scenario(scenario_id)
+
+    def update_process_unit(self, unit_id: str, update: ProcessUnitUpdateRequest) -> PlantState:
+        if self.replay_engine:
+            raise ValueError("UPLOADED为只读回放，不能写入工艺参数")
+        return self.demo.update_process_unit(unit_id, update)
 
     def update_equipment(self, unit_id: str, equipment_id: str, update: EquipmentUpdateRequest) -> PlantState:
         if self.replay_engine:

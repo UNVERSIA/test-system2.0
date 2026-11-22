@@ -15,7 +15,22 @@ const activeBottom = ref<"trend" | "topology" | "alarms">("trend");
 const equipmentValue = ref(0);
 const equipmentStatus = ref<EquipmentStatus>("on");
 const equipmentMode = ref<"auto" | "manual">("auto");
+const processForm = ref({ status: "running", flow_m3_d: 0, level_pct: 0, methane_mg_l: 0, temperature: 20, pH: 7, energy_kwh: 0, emission_kg_co2eq: 0 });
+const processSaved = ref("");
 const isUploaded = computed(() => store.state?.data_mode === "UPLOADED");
+const plantTotals = computed(() => {
+  const units = store.state?.units || [];
+  return {
+    emission: units.reduce((total, unit) => total + Number(unit.process_values?.emission_kg_co2eq || 0), 0),
+    energy: units.reduce((total, unit) => total + Number(unit.process_values?.energy_kwh || 0), 0),
+    running: units.filter(unit => unit.status === "running").length,
+  };
+});
+const riskItems = computed(() => [
+  { label: "高风险", value: (store.state?.methane_risk_counts?.high || 0) + (store.state?.methane_risk_counts?.critical || 0) },
+  { label: "中风险", value: store.state?.methane_risk_counts?.attention || 0 },
+  { label: "一般／正常", value: store.state?.methane_risk_counts?.normal || 0 },
+]);
 const simulationClock = computed(() => {
   const minute = store.state?.simulation_minute || 0;
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
@@ -72,10 +87,30 @@ async function applyEquipment() {
   if (isUploaded.value) return;
   await store.updateEquipment({ parameter_value: equipmentValue.value, status: equipmentStatus.value, mode: equipmentMode.value });
 }
+watch(() => store.selectedUnit, unit => {
+  if (!unit) return;
+  processForm.value = {
+    status: unit.status === "stopped" ? "stopped" : "running",
+    flow_m3_d: unit.outflow_m3_d ?? 0,
+    level_pct: unit.level_pct ?? 0,
+    methane_mg_l: unit.methane_mg_l ?? 0,
+    temperature: unit.water_quality?.temperature ?? 20,
+    pH: unit.water_quality?.pH ?? 7,
+    energy_kwh: Number(unit.process_values?.energy_kwh || 0),
+    emission_kg_co2eq: Number(unit.process_values?.emission_kg_co2eq || 0),
+  };
+  processSaved.value = "";
+}, { immediate: true, deep: false });
+async function saveProcess() {
+  if (isUploaded.value) return;
+  try {
+    await store.updateProcessUnit({ ...processForm.value });
+    processSaved.value = "参数修改已保存到 DEMO 工艺状态";
+  } catch { processSaved.value = "保存失败，请检查参数和 FastAPI 服务"; }
+}
 onMounted(async () => {
-  await store.initialize();
-  store.startPolling();
-  await nextTick();
+  try { await store.initialize(); store.startPolling(); await nextTick(); }
+  catch { /* 页面保留明确的连接错误与重试入口 */ }
 });
 onUnmounted(() => store.stopPolling());
 </script>
@@ -206,6 +241,27 @@ onUnmounted(() => store.stopPolling());
               <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
               <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane_mg_l) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
+            <section class="vp-plant-summary">
+              <div><span>全厂示范排放</span><b>{{ plantTotals.emission.toFixed(1) }} kgCO2eq</b></div>
+              <div><span>登记能耗</span><b>{{ plantTotals.energy.toFixed(1) }} kWh</b></div>
+              <div><span>运行单元</span><b>{{ plantTotals.running }} / {{ store.state.units.length }}</b></div>
+              <div class="vp-risk-counts"><span v-for="item in riskItems" :key="item.label">{{ item.label }} <b>{{ item.value }}</b></span></div>
+            </section>
+            <section class="vp-detail-section vp-process-editor">
+              <h4>{{ isUploaded ? '工艺区参数（只读）' : '工艺区参数编辑' }}</h4>
+              <div class="vp-process-fields">
+                <label>运行状态<select v-model="processForm.status" :disabled="isUploaded"><option value="running">运行</option><option value="stopped">停止</option></select></label>
+                <label>甲烷（mg/L）<input v-model.number="processForm.methane_mg_l" type="number" min="0" step="0.01" :disabled="isUploaded" /></label>
+                <label>流量（m³/d）<input v-model.number="processForm.flow_m3_d" type="number" min="0" :disabled="isUploaded" /></label>
+                <label>液位（%）<input v-model.number="processForm.level_pct" type="number" min="0" max="100" :disabled="isUploaded" /></label>
+                <label>温度（°C）<input v-model.number="processForm.temperature" type="number" :disabled="isUploaded" /></label>
+                <label>pH<input v-model.number="processForm.pH" type="number" min="0" max="14" step="0.1" :disabled="isUploaded" /></label>
+                <label>登记能耗（kWh）<input v-model.number="processForm.energy_kwh" type="number" min="0" :disabled="isUploaded" /></label>
+                <label>示范排放（kgCO2eq）<input v-model.number="processForm.emission_kg_co2eq" type="number" min="0" :disabled="isUploaded" /></label>
+              </div>
+              <button v-if="!isUploaded" class="primary full" :disabled="store.actionPending" @click="saveProcess">保存参数修改</button>
+              <p v-if="processSaved" class="vp-save-status" aria-live="polite">{{ processSaved }}</p>
+            </section>
             <section class="vp-detail-section">
               <h4>当前测点</h4>
               <div class="vp-quality-grid">
@@ -261,6 +317,7 @@ onUnmounted(() => store.stopPolling());
       </section>
       <p v-if="store.error" class="vp-error">{{ store.error }}</p>
     </template>
+    <div v-else class="vp-fatal-error" role="alert"><strong>水厂仿真暂时无法加载</strong><p>{{ store.error || '场景配置不可用，请重试。' }}</p><button @click="store.initialize(true)">重新连接并加载</button><button @click="router.push('/data-ingestion')">检查数据接入</button></div>
     <FormulaRegistry v-if="showFormula" @close="showFormula = false" />
   </section>
 </template>

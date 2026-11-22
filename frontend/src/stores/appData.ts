@@ -6,6 +6,9 @@ export const useAppDataStore = defineStore("app-data", () => {
   const records = ref<Record<string, any>[]>([]);
   const calculated = ref<Record<string, any>[]>([]);
   const monthlyRecords = ref<Record<string, any>[]>([]);
+  const allRecords = ref<Record<string, any>[]>([]);
+  const selectedMonth = ref("全部数据");
+  const availableMonths = computed(() => [...new Set(allRecords.value.map(record => String(record["日期"] || "").slice(0, 7)).filter(Boolean))].sort());
   const dataSource = ref("尚未加载数据");
   const conversionInfo = ref("");
   const busy = ref(false);
@@ -13,11 +16,19 @@ export const useAppDataStore = defineStore("app-data", () => {
   const hasData = computed(() => records.value.length > 0);
 
   function setData(next: Record<string, any>[], source: string, monthly: Record<string, any>[] = []) {
+    allRecords.value = next;
     records.value = next;
+    selectedMonth.value = "全部数据";
     monthlyRecords.value = monthly;
     calculated.value = [];
     dataSource.value = source;
     error.value = "";
+  }
+
+  function selectMonth(month: string) {
+    selectedMonth.value = month;
+    records.value = month === "全部数据" ? allRecords.value : allRecords.value.filter(record => String(record["日期"] || "").startsWith(month));
+    calculated.value = [];
   }
 
   async function upload(file: File) {
@@ -61,5 +72,5 @@ export const useAppDataStore = defineStore("app-data", () => {
     return calculated.value;
   }
 
-  return { records, calculated, monthlyRecords, dataSource, conversionInfo, busy, error, hasData, setData, upload, simulate, calculate };
+  return { records, allRecords, calculated, monthlyRecords, selectedMonth, availableMonths, dataSource, conversionInfo, busy, error, hasData, setData, selectMonth, upload, simulate, calculate };
 });
