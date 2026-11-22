@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node dev-with-api.mjs",
+    "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "test": "vitest run",
     "test:e2e": "playwright test"
