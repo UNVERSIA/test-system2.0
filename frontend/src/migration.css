@@ -99,3 +99,44 @@ button:disabled{opacity:.42;cursor:not-allowed!important}
 .wanzi-floating.wanzi-stage-pet { left: calc(100% - 210px); top: calc(100% - 190px); }
 .wanzi-floating.wanzi-stage-chat { left: calc(100% - 245px); top: calc(100% - 285px); }
 
+
+/* Keep the expanded assistant out of the work area controls, including when an old dragged position is persisted. */
+.wanzi-floating.wanzi-stage-pet {
+  left: auto !important;
+  top: auto !important;
+  right: 24px !important;
+  bottom: 76px !important;
+  transform: none !important;
+}
+.wanzi-floating.wanzi-stage-chat {
+  left: auto !important;
+  top: auto !important;
+  right: 24px !important;
+  bottom: 24px !important;
+  transform: none !important;
+}
+
+
+/* Final contrast pass */
+.vp-page h2, .vp-page h3, .vp-page h4, .vp-command-title h2,
+.parity-page h2, .parity-page h3, .assistant-workspace h2, .assistant-workspace h3,
+.data-ingestion-page h2, .data-ingestion-page h3 {
+  color: #294c57 !important;
+}
+.vp-page p, .vp-page label, .vp-page span, .vp-page small,
+.parity-page p, .parity-page label, .parity-page small,
+.data-ingestion-page p, .data-ingestion-page label, .data-ingestion-page small {
+  color: #4f6d77;
+}
+.vp-command-title .section-kicker, .parity-heading .section-kicker { color: #287184 !important; }
+.vp-live-status small, .vp-detail-panel p, .vp-empty,
+.vp-control-panel label, .vp-control-panel .vp-hint { color: #4f6d77 !important; }
+.vp-live-status b, .vp-detail-panel strong, .vp-detail-panel h3 { color: #294c57 !important; }
+.data-ingestion-page .field-help, .data-ingestion-page .ingestion-note { color: #4f6d77 !important; }
+.assistant-dialog-heading p, .assistant-privacy p, .assistant-character small { color: #4f6d77 !important; }
+.wanzi-greeting {
+  right: 205px !important;
+  z-index: 5 !important;
+}
+.wanzi-pet-model { z-index: 2; }
+
