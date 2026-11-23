@@ -1236,3 +1236,33 @@ select:focus-visible {
     animation: none;
   }
 }
+
+/* Light palette only for the virtual plant views. */
+.vp-page, .vp-process-page, .content-area.virtual-plant-content { background: #f3f7f8; color: #243b45; }
+.vp-commandbar { background: #fff; border-bottom-color: #c6d9dd; }
+.vp-main-grid { border-color: #c6d9dd; }
+.vp-control-panel, .vp-detail-panel, .vp-bottom-panel { background: rgba(255,255,255,.86); border-color: #c6d9dd; }
+.vp-control-panel section, .vp-detail-section { border-color: #d1e0e2; }
+.vp-panel-title, .vp-detail-panel h3 { color: #294c57; }
+.vp-field, .vp-hint, .vp-detail-panel p, .vp-empty { color: #5e7881; }
+.vp-field select, .vp-equipment-editor select, .vp-control-buttons button, .vp-view-buttons button, .vp-speed-options button, .process-actions button { color: #315965; background: #f4faf9; border-color: #a8c7cb; }
+.vp-control-buttons button.primary, .primary { color: #fff !important; background: #147f80 !important; border-color: #147f80 !important; }
+.vp-stage { background: #eaf3f4; }
+.vp-kpis > div, .vp-detail-stats > div, .vp-quality-grid button { background: rgba(255,255,255,.88); border-color: #bfd3d6; }
+.vp-kpis small, .vp-kpis span, .vp-detail-stats small, .vp-quality-grid span, .vp-quality-grid small { color: #607b83; }
+.vp-kpis strong, .vp-detail-stats strong, .vp-quality-grid b { color: #294c57; }
+.vp-unit-label { color: #244751; background: rgba(255,255,255,.9); border-color: #8eb4b8; }
+.vp-scene-legend { color: #496970; background: rgba(255,255,255,.9); border-color: #a8c5c9; }
+.vp-sensor-row, .vp-equipment-row { color: #4d6971; background: #f4faf9; border-color: #bad0d3; }
+.vp-sensor-row b, .vp-equipment-row b { color: #315762; }
+.vp-sensor-row.selected, .vp-equipment-row.selected { background: #dff2ef; border-color: #4caba1; }
+.vp-trend line { stroke: #c8dadd; }
+.topology-node rect { fill: #f0f7f7; stroke: #89aab0; }
+.topology-node text { fill: #365862; }
+.vp-alarm-log article { background: #fff8e8; }
+.vp-alarm-log time, .vp-alarm-log p { color: #60777e; }
+.vp-alarm-log strong { color: #5b3e24; }
+.vp-modal-backdrop, .settings-backdrop { background: rgba(23,49,55,.28); }
+.vp-modal { color: #304b54; background: rgba(255,255,255,.97); border-color: #c8d9dd; }
+.vp-modal header { border-bottom-color: #c8d9dd; }
+

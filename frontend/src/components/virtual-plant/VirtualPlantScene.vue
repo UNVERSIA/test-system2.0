@@ -542,8 +542,8 @@ defineExpose({ resetView, topView, birdView });
 function initializeScene() {
   if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x091118);
-  scene.fog = new THREE.FogExp2(0x091118, 0.012);
+  scene.background = new THREE.Color(0xf1f6f7);
+  scene.fog = new THREE.FogExp2(0xf1f6f7, 0.012);
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 160);
   renderer = new THREE.WebGLRenderer({
     canvas: canvas.value,
@@ -568,12 +568,12 @@ function initializeScene() {
   scene.add(sun);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(48, 32),
-    material("#14252b"),
+    material("#dcebed"),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  const grid = new THREE.GridHelper(48, 48, 0x31505a, 0x1b333b);
+  const grid = new THREE.GridHelper(48, 48, 0x91aeb5, 0xc9dadd);
   grid.position.y = 0.015;
   scene.add(grid);
   buildScene();
