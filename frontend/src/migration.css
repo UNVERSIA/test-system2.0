@@ -150,3 +150,13 @@ button:disabled{opacity:.42;cursor:not-allowed!important}
   z-index: 20 !important;
 }
 
+
+.wanzi-greeting {
+  left: -110px !important;
+  right: auto !important;
+}
+.wanzi-back {
+  z-index: 30 !important;
+  pointer-events: auto !important;
+}
+
