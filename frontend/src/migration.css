@@ -160,3 +160,32 @@ button:disabled{opacity:.42;cursor:not-allowed!important}
   pointer-events: auto !important;
 }
 
+
+/* Readability and refined light surfaces */
+.editor-node .node-name, .editor-node .node-type {
+  fill: #f7fbfc !important;
+  stroke: #294c57 !important;
+  stroke-width: 2.4px !important;
+  paint-order: stroke fill;
+}
+.editor-node .node-type { stroke-width: 1.8px !important; }
+.zone-label { fill: #2c6b78 !important; }
+.pipe-label { fill: #2d5965 !important; stroke: #eef5f6 !important; stroke-width: 3px !important; }
+.vp-live-status > div {
+  color: #4f6d77 !important;
+  background: #eaf3f4 !important;
+  border-color: #b8cfd3 !important;
+}
+.vp-live-status small { color: #4f6d77 !important; }
+.vp-live-status b { color: #24515d !important; }
+.vp-detail-panel, .vp-control-panel {
+  background: rgba(255,255,255,.92) !important;
+}
+.vp-detail-panel h3, .vp-detail-panel h4, .vp-panel-title {
+  color: #24515d !important;
+}
+.vp-detail-stats > div, .vp-quality-grid button {
+  background: #edf5f5 !important;
+  border-color: #b9d0d4 !important;
+}
+
