@@ -140,3 +140,13 @@ button:disabled{opacity:.42;cursor:not-allowed!important}
 }
 .wanzi-pet-model { z-index: 2; }
 
+
+.ingestion-page h2, .ingestion-page h3, .ingestion-page h4 { color: #294c57 !important; }
+.ingestion-page p, .ingestion-page label, .ingestion-page small, .ingestion-page dt { color: #4f6d77 !important; }
+.ingestion-page .ingestion-kicker, .ingestion-page .section-kicker { color: #287184 !important; }
+.wanzi-greeting {
+  left: -205px !important;
+  right: auto !important;
+  z-index: 20 !important;
+}
+
