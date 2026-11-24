@@ -242,7 +242,7 @@ onUnmounted(() => store.stopPolling());
               <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane_mg_l) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
             <section class="vp-plant-summary">
-              <div><span>全厂示范排放</span><b>{{ plantTotals.emission.toFixed(1) }} kgCO2eq</b></div>
+              <div><span>全厂示范排放（CO₂当量）</span><b>{{ plantTotals.emission.toFixed(1) }} kg CO₂e</b></div>
               <div><span>登记能耗</span><b>{{ plantTotals.energy.toFixed(1) }} kWh</b></div>
               <div><span>运行单元</span><b>{{ plantTotals.running }} / {{ store.state.units.length }}</b></div>
               <div class="vp-risk-counts"><span v-for="item in riskItems" :key="item.label">{{ item.label }} <b>{{ item.value }}</b></span></div>
@@ -257,7 +257,7 @@ onUnmounted(() => store.stopPolling());
                 <label>温度（°C）<input v-model.number="processForm.temperature" type="number" :disabled="isUploaded" /></label>
                 <label>pH<input v-model.number="processForm.pH" type="number" min="0" max="14" step="0.1" :disabled="isUploaded" /></label>
                 <label>登记能耗（kWh）<input v-model.number="processForm.energy_kwh" type="number" min="0" :disabled="isUploaded" /></label>
-                <label>示范排放（kgCO2eq）<input v-model.number="processForm.emission_kg_co2eq" type="number" min="0" :disabled="isUploaded" /></label>
+                <label>示范排放（kg CO₂e）<input v-model.number="processForm.emission_kg_co2eq" type="number" min="0" :disabled="isUploaded" /></label>
               </div>
               <button v-if="!isUploaded" class="primary full" :disabled="store.actionPending" @click="saveProcess">保存参数修改</button>
               <p v-if="processSaved" class="vp-save-status" aria-live="polite">{{ processSaved }}</p>
@@ -321,3 +321,4 @@ onUnmounted(() => store.stopPolling());
     <FormulaRegistry v-if="showFormula" @close="showFormula = false" />
   </section>
 </template>
+
