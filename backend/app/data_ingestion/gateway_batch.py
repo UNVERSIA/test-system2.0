@@ -47,6 +47,7 @@ def freeze(collector, request, now=None):
     writer.writerow(["时间","工艺单元","测点位置","测点","指标","单位","数值","质量码",
                      "首读UTC","原质量","台账版本","检查UTC","组判定"])
     expected = []
+    arrivals = {}
     for f in frames:
         for tag in outlet.tags:
             row = f["sources"].get(tag)
@@ -57,6 +58,8 @@ def freeze(collector, request, now=None):
             writer.writerow([f["stamp"],collector.units[p.unit_id],outlet.location,tag,LABELS[p.metric],
                              row["unit"],row["value"],quality,row["first_seen"],row["quality"],
                              request.revision,checked.isoformat(),"；".join(f["issues"])])
+            arrivals[len(expected)+2] = (datetime.fromisoformat(row["first_seen"])
+                                         if row["first_seen"] else None)
             expected.append((datetime.fromisoformat(f["stamp"]),p.unit_id,outlet.location,
                              tag,p.metric,row["unit"],quality,row["value"]))
     manifest = service.upload("gateway-"+request.revision[:10]+".csv",
@@ -68,7 +71,7 @@ def freeze(collector, request, now=None):
         detected = service.detect(DetectRequest(import_id=uid))
         service.save_mapping(MappingRequest(import_id=uid,timestamp_column="时间",timezone="UTC",
                                             mappings=detected.mappings))
-        service.audit(uid)
+        service.audit(uid, gateway_times=arrivals)
         pending = json.loads((files.processed_dir(uid)/"normalized.pending.json").read_text("utf8"))
         for item, match in zip(pending, expected, strict=True):
             r = NormalizedRecord.model_validate(item)

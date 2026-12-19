@@ -12,23 +12,26 @@ const lead=(s:number)=>s%60?s+' 秒':s/60+' 分钟'
   <p v-if="data.reason">{{data.reason}}</p>
   <div v-else class="lead-grid">
     <div v-for="h in data.items" :key="h.steps">
-      <span>提前 {{lead(h.seconds)}}</span>
+      <span>{{h.final?.timing?'设定提前':'提前'}} {{lead(h.seconds)}}</span>
       <template v-if="h.projection">
-        <b>{{fmt(h.projection.value)}}</b>
+        <b>{{h.projection.value===null?'已过时':fmt(h.projection.value)}}</b>
         <span>{{names[h.chosen]}}</span>
-        <p>参考范围 {{fmt(h.projection.lower)}} – {{fmt(h.projection.upper)}}</p>
+        <p v-if="h.projection.remaining_s!==undefined">{{h.projection.remaining_s>0?'到齐后剩余 '+fmt(h.projection.remaining_s)+' 秒':'目标时刻已到，暂停外推'}}</p>
+        <p v-if="h.projection.lower!==null">参考范围 {{fmt(h.projection.lower)}} – {{fmt(h.projection.upper)}}</p>
       </template>
       <p v-else>{{h.windows}} 个窗口 · {{h.reason}}</p>
     </div>
   </div>
-  <p>以归档末次采样为起点。预测不计入排放总量，不用于安全预警或设备控制。</p>
+  <p v-if="data.protocol==='gateway-availability-v1'">多步复核计入网关首读延迟，未扣计算和通知耗时。单步与滚动验证仍按采样时间。仅供回测，禁止用于报警或控制。</p>
+  <p v-else>以归档末次采样为起点，未计入采集延迟。预测不计入排放总量，不用于安全预警或设备控制。</p>
   <details v-if="!data.reason" :open="paper">
     <summary>为什么选用这些方法？</summary>
     <p>每个提前量独立验证。森林须在前三轮每轮的平均绝对误差都低于持平和四次均值才入选，否则沿用两条基线中历史误差较低者。末段仅用于评估和估计误差范围。</p>
     <template v-for="h in data.items" :key="h.steps">
       <div class="evidence-row" v-if="h.projection">
         <strong>提前 {{lead(h.seconds)}}　·　{{stamp(h.projection.target)}} UTC</strong>
-        <p>残差森林胜 {{h.wins.residual_forest}} / 3 轮　·　相对变化森林胜 {{h.wins.relative_forest}} / 3 轮</p>
+        <p v-if="h.final.timing">末段及时 {{h.final.timing.timely}} / {{h.final.count}}　·　过时 {{h.final.timing.expired}}　·　最少剩余 {{fmt(h.final.timing.min_remaining_s)}} 秒</p>
+        <p v-if="!paper || !h.final.timing">残差森林胜 {{h.wins.residual_forest}} / 3 轮　·　相对变化森林胜 {{h.wins.relative_forest}} / 3 轮</p>
         <table><thead><tr><th>末段 MAE</th><th>持平</th><th>四次均值</th><th>残差森林</th><th>相对森林</th></tr></thead>
           <tbody><tr><td>{{h.final.count}} 个时刻</td>
             <td v-for="k in ['persistence','rolling_mean','residual_forest','relative_forest']" :key="k" :class="{active:k===h.chosen}">{{fmt(h.final.metrics[k].mae)}}</td>
@@ -39,6 +42,23 @@ const lead=(s:number)=>s%60?s+' 秒':s/60+' 分钟'
       </div>
     </template>
     <p>绿色格为测试前选定的方法。高值按训练段第 90 百分位判定。连续超值合并，预测从低转高且目标落入事件、发出时尚未超值并早于首个高点才计提前。参考范围来自末段绝对误差，目标覆盖 90%，尚无后续独立样本验证。不同提前量的合格窗口可能不同。</p>
+  </details>
+  <details v-if="!paper && data.items.some(h=>h.final?.timing)" data-testid="arrival-review">
+    <summary>扣除采集延迟后还剩多久？</summary>
+    <p>末段每次取预测所需四轮采样中最晚的首读时间。到齐时已到目标时刻的记录算作过时。误差单位为 kg CH₄/h。</p>
+    <table><thead><tr><th>设定</th><th>及时 / 总数</th><th>过时</th><th>最少剩余</th><th>平均剩余</th><th>及时部分 MAE</th></tr></thead>
+      <tbody><template v-for="h in data.items" :key="h.steps">
+        <tr v-if="h.final?.timing">
+          <td>{{lead(h.seconds)}}</td>
+          <td>{{h.final.timing.timely}} / {{h.final.count}}</td>
+          <td>{{h.final.timing.expired}}</td>
+          <td>{{fmt(h.final.timing.min_remaining_s)}} 秒</td>
+          <td>{{fmt(h.final.timing.mean_remaining_s)}} 秒</td>
+          <td>{{fmt(h.final.timing.timely_metrics?.[h.chosen]?.mae??null)}}</td>
+        </tr>
+      </template></tbody>
+    </table>
+    <p>负数表示滞后。及时部分只统计目标时刻前到齐的数据，不能代表全部样本。选模和训练仅使用各轮截止前已到齐的输入与目标。</p>
   </details>
   <details v-if="!paper && data.items.some(h=>h.projection)">
     <summary>逐次复核高值事件</summary>

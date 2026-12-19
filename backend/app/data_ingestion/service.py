@@ -156,8 +156,11 @@ class IngestionService:
             "missing_fields": normalization.missing_fields,
         }
 
-    def audit(self, import_id: str, max_alignment_seconds: float = 90) -> QualityReport:
+    def audit(self, import_id: str, max_alignment_seconds: float = 90, *, gateway_times=None) -> QualityReport:
         normalization = self._normalization(import_id)
+        if gateway_times is not None:
+            for item in normalization.records:
+                item.gateway_first_seen = gateway_times[item.source_row]
         report = audit_quality(normalization, import_id, max_alignment_seconds)
         target = processed_dir(import_id)
         atomic_json(target / "normalized.pending.json", [item.model_dump(mode="json") for item in normalization.records])

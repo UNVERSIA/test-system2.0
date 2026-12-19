@@ -36,11 +36,11 @@ type Risk={status:"insufficient";positives:number}|{
 export type Horizon={
   steps:number;seconds:number;windows:number;reason?:string;chosen:string;wins:Record<string,number>
   beat_both:boolean;reference_mae:number
-  final:{risk:Risk;predictions:Array<{timestamp:string;origin:string;actual:number}>;count:number;metrics:Record<string,Metric>;high_values:High
+  final:{timing?:{timely:number;expired:number;min_remaining_s:number;mean_remaining_s:number;timely_metrics:Record<string,Metric>|null};risk:Risk;predictions:Array<{timestamp:string;origin:string;actual:number}>;count:number;metrics:Record<string,Metric>;high_values:High
     events:{eligible:number;unknown:number
       methods:Record<string,{early:number;late:number;already_high:number;missed:number;false_starts:number;duplicates:number;uncertain:number}>
       episodes:Array<{start:string;end:string;status:string;issued?:string;lead_seconds?:number;peak:number;samples:number;left_unknown:boolean;right_unknown:boolean}>}
   }
-  projection?:{target:string;value:number;last:number;lower:number;upper:number}
+  projection?:{target:string;value:number|null;last:number;lower:number|null;upper:number|null;remaining_s?:number}
 }
 export type Outlook={protocol:string;origin:string;items:Horizon[];reason?:string}

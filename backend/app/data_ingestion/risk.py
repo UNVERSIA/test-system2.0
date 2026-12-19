@@ -5,7 +5,7 @@ from .events import evaluate_events
 CUTOFF = .20
 
 
-def risk_review(train, test, cadence, step, details=False):
+def risk_review(train, test, cadence, step, details=False, *, issued_at=None):
     from sklearn.ensemble import RandomForestClassifier
 
     threshold = training_p90(train)
@@ -25,7 +25,7 @@ def risk_review(train, test, cadence, step, details=False):
     loss = sum((p-y)**2 for p, y in zip(scores, actual)) / len(test)
     baseline = sum((prevalence-y)**2 for y in actual) / len(test)
     events = evaluate_events(test, {"risk": scores}, threshold, cadence, step,
-                             "risk", details, signal_threshold=CUTOFF)
+                             "risk", details, signal_threshold=CUTOFF, issued_at=issued_at)
     result.update(status="evaluated", prevalence=prevalence, brier=loss,
                   baseline_brier=baseline, actual=sum(actual),
                   false_points=sum(p > CUTOFF and not y for p, y in zip(scores, actual)),

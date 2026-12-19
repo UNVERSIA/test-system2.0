@@ -120,3 +120,14 @@ def test_long_gateway_batch_feeds_backtest_after_restart(tmp_path, monkeypatch):
     assert report["coverage"] == 1
     assert [r["windows"] for r in report["outlook"]["items"]] == [152,150,147]
     assert all(r["status"] == "evaluated" for r in report["outlook"]["items"])
+    assert report["outlook"]["protocol"] == "gateway-availability-v1"
+    for h in report["outlook"]["items"]:
+        assert h["projection"]["remaining_s"] == h["seconds"]-1
+        final = h["final"]
+        assert final["timing"]["min_remaining_s"] == h["seconds"]-1
+        assert final["timing"]["timely"] == final["count"]
+        assert final["timing"]["timely_metrics"] == final["metrics"]
+        for fold, following in zip(h["folds"], h["folds"][1:]+[final]):
+            assert fold["test_ready"] <= following["first_origin"]
+            assert fold["train_ready"] <= fold["first_origin"]
+        assert final["train_ready"] <= final["first_origin"]

@@ -130,6 +130,7 @@ class TransformationRecord(BaseModel):
 
 
 class NormalizedRecord(BaseModel):
+    gateway_first_seen: datetime | None = None
     source_tag: str | None = None
     source_unit: str | None = None
 

@@ -112,6 +112,11 @@ def calculate(rows, query: BatchQuery):
                                      "point": row.source_tag, "equipment": row.equipment_id,
                                      "quality": row.quality_code, "value": row.original_value,
                                      "unit": row.source_unit} for row in items]})
+        if any(row.gateway_first_seen for row in items):
+            arrivals = [row.gateway_first_seen for row in items]
+            samples[-1]["ready_at"] = max(arrivals) if all(arrivals) else None
+            for src, arrival in zip(samples[-1]["sources"], arrivals):
+                src["first_seen"] = arrival
         previous_identity = identity
     duration = (end-start).total_seconds()
     uncovered = (samples[0]["timestamp"]-start).total_seconds() + (end-samples[-1]["timestamp"]).total_seconds()

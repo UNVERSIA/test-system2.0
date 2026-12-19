@@ -35,3 +35,14 @@ def test_no_credit_for_continuous_false_signal_or_prior_high():
     assert counts["missed"] == counts["false_starts"] == counts["already_high"] == 1
     assert counts["early"] == 0
     assert review([1,1], [1,2])["episodes"] == []
+
+
+def test_actual_delivery_delay_changes_early_to_late():
+    start = datetime(2026,1,1)
+    test = [(start+timedelta(seconds=60*i),[0],v) for i,v in enumerate([0,2,0])]
+    issued = {t:t-timedelta(seconds=60) for t,_,_ in test}
+    issued[test[1][0]] = test[1][0]+timedelta(milliseconds=200)
+    events = evaluate_events(test, {"a":[0,2,0]}, 1,60,timedelta(seconds=60),"a",True,
+                             issued_at=issued)
+    assert events["methods"]["a"]["late"] == 1
+    assert events["episodes"][0]["lead_seconds"] == -.2

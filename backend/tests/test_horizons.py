@@ -62,3 +62,37 @@ def test_no_stale_projection_or_mixed_points():
     result=calculate(rows,q)["outlook"]
     assert [item["windows"] for item in result["items"]]==[2,0,0]
     assert all("projection" not in item for item in result["items"])
+
+
+def test_late_receipts_reduce_available_lead_and_exclude_training_targets():
+    rows = series()
+    step = timedelta(seconds=300)
+    arrivals = {t:(t-step+timedelta(seconds=2), t+timedelta(seconds=2)) for t,x,y in rows}
+    last = rows[-1][0]
+    arrivals[last] = (last,last+timedelta(seconds=2))
+    report = horizons.assess(rows,300,1,arrivals=arrivals)
+    assert report["final"]["train_count"] == 127
+    assert report["final"]["timing"]["expired"] == 1
+    assert report["final"]["timing"]["timely"] == 31
+    assert report["final"]["predictions"][-1]["remaining_s"] == 0
+    changed = list(rows)
+    t,x,y = changed[127]
+    changed[127] = (t,x,y+100)
+    repeated = horizons.assess(changed,300,1,arrivals=arrivals)
+    assert repeated["folds"] == report["folds"]
+    assert repeated["final"]["predictions"] == report["final"]["predictions"]
+
+
+def test_expired_projection_never_shows_value():
+    rows = [r for i in range(154) for r in frame(i*5,.1+(i%4)*.001)]
+    report = calculate(rows,query())
+    samples = report["samples"]
+    for row in samples:
+        row["ready_at"] = row["timestamp"] + timedelta(seconds=1)
+    samples[-1]["ready_at"] = samples[-1]["timestamp"] + timedelta(seconds=300)
+    items = horizons.outlook(samples,300,report["end"])["items"]
+    assert items[0]["projection"]["value"] is None
+    assert items[0]["projection"]["remaining_s"] == 0
+    assert items[1]["projection"]["remaining_s"] == 600
+    samples[0]["ready_at"] = None
+    assert not horizons.outlook(samples,300,report["end"])["items"]

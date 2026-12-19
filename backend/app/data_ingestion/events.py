@@ -1,7 +1,7 @@
 """Retrospective event diagnostics. Never used for fitting or selection."""
 
 
-def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details, *, signal_threshold=None):
+def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details, *, signal_threshold=None, issued_at=None):
     cutoff = threshold if signal_threshold is None else signal_threshold
     contiguous = [False] + [(b[0]-a[0]).total_seconds() == cadence
                             for a, b in zip(test, test[1:])]
@@ -39,7 +39,10 @@ def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details, 
                 duplicates += 1
             else:
                 issued = test[i][0]-step
-                lead = int((runs[idx]["start"]-issued).total_seconds())
+                if issued_at is not None:
+                    # A rising edge also needs the preceding forecast.
+                    issued = max(issued_at[test[i][0]], issued_at[test[i-1][0]])
+                lead = (runs[idx]["start"]-issued).total_seconds()
                 status = "late" if lead <= 0 else (
                     "already_high" if test[i][1][0] > threshold else "early")
                 triggers[idx] = dict(status=status, issued=issued, target=test[i][0],
