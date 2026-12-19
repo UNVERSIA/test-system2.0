@@ -89,12 +89,12 @@ app = FastAPI(lifespan=lifespan, title="污水处理甲烷监测调控与智慧�
 access.install(app)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-calculator = CarbonCalculator()
 if os.getenv("WATER_DATA_DIR") or (storage.DATA / "station.json").exists():
     _initial_policy = access.configured()
     storage.check_site(storage.DATA, _initial_policy.site if _initial_policy else None)
     del _initial_policy
 factor_db = CarbonFactorDatabase(str(storage.DATA / "carbon_factors.db"))
+calculator = CarbonCalculator(factor_db)
 virtual_plant = VirtualPlantService()
 app.include_router(create_ingestion_router(virtual_plant))
 

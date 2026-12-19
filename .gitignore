@@ -25,3 +25,4 @@ data/mappings/runtime/
 
 frontend/test-results-station/
 backend/access.local.json*
+frontend/station-build/

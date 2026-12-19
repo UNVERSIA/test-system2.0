@@ -2,7 +2,22 @@ import {test,expect} from '@playwright/test'
 test.skip(!process.env.STATION_TEST_KEY,'run backend/research/station_check.py')
 test('值班签收、办结与观察员只读核对',async({page})=>{
   await page.setViewportSize({width:1440,height:970})
-  await page.goto('/3d')
+  const origin='http://127.0.0.1:5174'
+  const requests:string[]=[]
+  page.on('request',r=>{if(r.url().startsWith('http')) requests.push(r.url())})
+  const entry=await page.goto('/3d')
+  const release=entry!.headers()['x-station-release']
+  expect(release).toMatch(/^[0-9a-f]{12}$/)
+  const status=await page.request.get('/api/access/status')
+  expect(await status.json()).toEqual({required:true,release})
+  for(const path of ['/api/virtual-plant/config','/api/unknown','/docs','/release.json']){
+    expect((await page.request.get(path)).status()).toBe(401)
+  }
+  for(const path of ['/','/prediction','/optimization','/game']){
+    expect((await page.request.get(path)).headers()['x-station-release']).toBe(release)
+  }
+  await expect(page.locator('.access footer')).toContainText(release)
+  await expect(page.locator('.intro img')).toHaveJSProperty('complete',true)
   const signIn=async(role:string)=>{
     await page.getByLabel('账号').fill(role)
     await page.getByLabel('口令').fill(process.env.STATION_TEST_KEY!)
@@ -13,6 +28,11 @@ test('值班签收、办结与观察员只读核对',async({page})=>{
   }
   await expect(page.getByRole('heading',{name:'厂站登录'})).toBeVisible()
   await page.screenshot({path:'../work/station-results/login.png'})
+  await page.setViewportSize({width:375,height:760})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(375)
+  await page.screenshot({path:'../work/station-results/login-mobile.png'})
+  await page.setViewportSize({width:1440,height:970})
+  expect(requests.filter(url=>/VirtualPlantPage|GeometryUtils|ParityPage|draco|\.glb/i.test(url))).toEqual([])
   await signIn('operator')
   const evidence=page.locator('.evidence')
   await expect(page.getByRole('button',{name:'签收事件'})).toBeDisabled()
@@ -39,6 +59,13 @@ test('值班签收、办结与观察员只读核对',async({page})=>{
   await expect(page.getByLabel('处置备注')).toHaveCount(0)
   await page.getByRole('button',{name:'关闭监测'}).click()
   await expect(page.getByRole('button',{name:'管理工作台'})).toHaveCount(0)
+  expect(requests.filter(url=>new URL(url).origin!==origin)).toEqual([])
   await page.reload()
   await expect(page.getByRole('heading',{name:'厂站登录'})).toBeVisible()
+  await page.getByLabel('账号').fill('admin')
+  await page.getByLabel('口令').fill(process.env.STATION_TEST_KEY!)
+  await page.getByRole('button',{name:'登录',exact:true}).click()
+  await page.getByRole('button',{name:'管理工作台'}).click()
+  await expect(page.locator('.virtual-plant-content canvas').first()).toBeVisible({timeout:20000})
+  expect(requests.some(url=>url.includes('VirtualPlantPage'))).toBe(true)
 })

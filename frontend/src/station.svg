@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" fill="none" stroke-linejoin="round">
+<defs>
+ <linearGradient id="water" x2="1" y2="1"><stop stop-color="#1889a8"/><stop offset="1" stop-color="#144764"/></linearGradient>
+ <linearGradient id="steel"><stop stop-color="#4c8fa3"/><stop offset=".45" stop-color="#215371"/><stop offset="1" stop-color="#112f49"/></linearGradient>
+ <g id="tank" stroke="#8ce3ee">
+  <path fill="url(#steel)" d="M-90 0v34a90 43 0 0 0 180 0V0"/>
+  <ellipse rx="90" ry="43" fill="#6298ad"/>
+  <ellipse rx="82" ry="38" fill="url(#water)"/>
+  <ellipse rx="69" ry="31" stroke-dasharray="2 4"/>
+  <ellipse rx="46" ry="21" stroke="#479fb3"/>
+  <path d="M-66 -30L66 30M-66 -37L66 23M-46 -28v7M-26 -19v7M26 5v7M46 14v7" stroke-width="2"/>
+  <path fill="#5893ab" d="M-12 0v-15h24V0a12 6 0 0 1-24 0"/>
+  <ellipse cy="-15" rx="12" ry="6" fill="#cfeff7"/>
+ </g>
+ <g id="lane" stroke="#94e3ed">
+  <path fill="url(#steel)" d="M0 0v34l62 30 180 -90v-34"/>
+  <path fill="#689cae" d="M0 0l62 30 180 -90 -62 -30Z"/>
+  <path fill="url(#water)" d="M11 0l51 24 168 -84 -50 -24Z"/>
+  <path d="M26 -2l154 -76M42 6l154 -76M58 14l154 -76" stroke-width="3" stroke-dasharray="1 5"/>
+  <path d="M62 30v34M62 21l180 -90M100 2v9M150 -23v9M200 -48v9"/>
+ </g>
+ <g id="house" stroke="#8fcad9">
+  <path fill="url(#steel)" d="M0 0v-58l100 50v58Z"/>
+  <path fill="#245771" d="M100 50l86 -43v-58L100 -8Z"/>
+  <path fill="#7ab4c7" d="M0 -58l86 -43 100 50 -86 43Z"/>
+  <path d="M6 -34l88 44M107 11l72 -36" stroke="#83e6f2" stroke-width="11" stroke-dasharray="9 3"/>
+  <path d="M22 -55l60 -30 63 32 -60 30Z" fill="#164a67"/>
+  <path d="M42 -45l60 -30M64 -34l60 -30M42 -65l62 32M62 -75l62 32"/>
+ </g>
+ <g id="pin"><circle r="12" fill="#37d8c9" fill-opacity=".2"/><circle r="5" fill="#76ffdf" stroke="#dcfff5"/></g>
+</defs>
+<path d="M12 214L380 36l368 178v14L380 410 12 228Z" stroke="#467e99" fill="#0a2d40"/>
+<path d="M12 214L380 36l368 178L380 396Z" stroke="#6cb6cf" fill="#17455b"/>
+<path d="M65 214l315 -151 315 151 -315 154ZM245 303l303 -148M220 145l330 158" stroke="#649aae" stroke-width="8"/>
+<path d="M65 214l315 -151 315 151 -315 154ZM245 303l303 -148M220 145l330 158" stroke="#b0d5df" stroke-dasharray="8 5"/>
+<use href="#house" x="290" y="114"/>
+<use href="#lane" x="52" y="169"/><use href="#lane" x="117" y="201"/><use href="#lane" x="182" y="233"/>
+<use href="#tank" x="575" y="175"/><use href="#tank" x="392" y="267"/>
+<path d="M112 233v12l132 66 47 -24M479 312l193 -95v-16M492 226l-63 -31" stroke="#0b3044" stroke-width="10"/>
+<path d="M112 233v12l132 66 47 -24M479 312l193 -95v-16M492 226l-63 -31" stroke="#43d8bf" stroke-width="5"/>
+<path d="M228 157L147 60H54M575 158l43 -81h90M392 251l-68 109h-94" stroke="#78e9df"/>
+<use href="#pin" x="228" y="157"/><use href="#pin" x="575" y="158"/><use href="#pin" x="392" y="251"/>
+<g font-family="Microsoft YaHei,sans-serif" font-size="16" fill="#c6f6ff"><text x="54" y="50">生化处理</text><text x="644" y="67">沉淀池</text><text x="230" y="351">中心传动</text></g>
+</svg>

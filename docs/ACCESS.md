@@ -4,7 +4,7 @@
 
 每个厂站独立部署应用、数据目录、浏览器站点和账号文件。仿真引擎、归档、聊天记录、因子库仍由单实例共享。不能把多个厂的历史数据放入同一实例后仅靠厂站名隔离。监测台账 site 须与账号文件中的 site 完全一致。厂站名来自人工配置，需现场核对数据源。
 
-试点统一使用 app.pilot:app 入口，必须在服务进程环境中配置 WATER_ACCESS_FILE 和 WATER_DATA_DIR。新部署先按 [恢复说明](RECOVERY.md) 初始化数据目录，旧版试点先备份再恢复到独立目录。未设置变量、账号文件损坏或不可读时停止启动。app.main:app 保留旧的本机开发方式，未设置变量时允许匿名访问既有工作台、归档和仿真接口，禁止人工签收，网关仅接受明确标注 synthetic=true 的台账。不能将此开发入口对外开放，也不要用未授权实例打开试点数据目录。
+试点推荐使用 app.station:app 同源入口，独立 API 使用 app.pilot:app。两种入口均必须在服务进程环境中配置 WATER_ACCESS_FILE 和 WATER_DATA_DIR。新部署先按 [恢复说明](RECOVERY.md) 初始化数据目录，旧版试点先备份再恢复到独立目录。未设置变量、账号文件损坏或不可读时停止启动。app.main:app 保留旧的本机开发方式，未设置变量时允许匿名访问既有工作台、归档和仿真接口，禁止人工签收，网关仅接受明确标注 synthetic=true 的台账。不能将此开发入口对外开放，也不要用未授权实例打开试点数据目录。
 
 ## 角色与处置
 
@@ -29,12 +29,13 @@ $env:WATER_DATA_DIR = 'E:\StationData\North-01'
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' shift01 operator
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' audit01 viewer
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' manager01 admin
-python -m uvicorn app.pilot:app --host 127.0.0.1 --port 8000 --workers 1
+python -m app.release
+python -m uvicorn app.station:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 2. 账号名限英文、数字、点、下划线和短横线。口令在交互终端输入两次，15 至 256 字符。重复指定同一账号会重设角色和口令。将角色写为 remove 删除指定账号。至少保留一个账号。变更后重启服务。
-3. 前端执行 npm.cmd run build，通过同源 HTTPS 发布 frontend/dist，并把 /api 反代到本机后端。转发 Authorization，不记录口令和令牌。检查 VITE_API_BASE_URL 未指向其他服务。不要发布项目目录、数据库、配置文件或 Vite 开发服务器。未配置现场证书、反代、单点登录、多因素认证或外部审计，尚不能宣称生产验收。管理员启用助手等外部服务前应另行核对数据授权。
+3. 先安装项目依赖，再按上方命令构建和启动，详见[单站发布](STATION.md)。如需分离部署，改用 app.pilot:app，前端执行 npm.cmd run build，通过同源 HTTPS 发布 frontend/dist，并把 /api 反代到本机后端。转发 Authorization，不记录口令和令牌。检查 VITE_API_BASE_URL 未指向其他服务。不要发布项目目录、数据库、配置文件或 Vite 开发服务器。未配置现场证书、反代、单点登录、多因素认证或外部审计，尚不能宣称生产验收。管理员启用助手等外部服务前应另行核对数据授权。
 
 ## 复验
 
-在独立开发副本的根目录执行 python -m pytest -q 和 python backend/research/station_check.py。后者生成临时合成台账和随机测试账号，在 5174 端口启动浏览器用例，不复用已有服务。检查登录、签收、备注、办结、筛选、观察员只读与刷新。普通演示回归步骤见 GATEWAY.md。测试结果中的合成批次不代表现场数据。
+在独立开发副本的根目录执行 python -m pytest -q 和 python backend/research/station_check.py。后者重新构建单站版，生成临时合成台账和随机测试账号，在 5174 端口启动浏览器用例，不复用已有服务。检查登录、签收、备注、办结、筛选、观察员只读与刷新。普通演示回归步骤见 GATEWAY.md。测试结果中的合成批次不代表现场数据。

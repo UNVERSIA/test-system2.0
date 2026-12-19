@@ -1,8 +1,7 @@
 import {ref} from "vue"
 import axios from 'axios'
 
-const defaultBaseURL = import.meta.env.DEV || globalThis.location?.protocol==='https:' ? '/api' : 'http://localhost:8000/api'
-export const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || defaultBaseURL })
+export const api = axios.create({ baseURL: import.meta.env.MODE === 'station' ? '/api' : import.meta.env.VITE_API_BASE_URL || '/api' })
 export const postRecords = (path: string, records: Record<string, unknown>[]) => api.post(path, { records })
 
 type Identity={site:string;name:string;role:'admin'|'operator'|'viewer'}

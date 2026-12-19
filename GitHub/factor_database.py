@@ -7,12 +7,13 @@ from typing import Dict, List, Optional
 import threading
 import os
 
-# 创建线程本地存储
-thread_local = threading.local()
 
 
 class CarbonFactorDatabase:
-    def __init__(self, db_path="data/carbon_factors.db"):
+    def __init__(self, db_path=None):
+        self._local = threading.local()
+        if db_path is None:
+            db_path = os.path.join(os.getenv("WATER_DATA_DIR") or "data", "carbon_factors.db")
         # 确保目录存在
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
         self.db_path = db_path
@@ -24,23 +25,23 @@ class CarbonFactorDatabase:
         if self.is_fallback:
             return None
 
-        if not hasattr(thread_local, 'connection'):
+        if not hasattr(self._local, 'connection'):
             try:
-                thread_local.connection = sqlite3.connect(self.db_path)
+                self._local.connection = sqlite3.connect(self.db_path)
             except Exception as e:
                 print(f"创建数据库连接失败: {e}")
                 self.is_fallback = True
                 return None
-        return thread_local.connection
+        return self._local.connection
 
     def _close_connection(self):
         """关闭当前线程的数据库连接"""
-        if hasattr(thread_local, 'connection'):
+        if hasattr(self._local, 'connection'):
             try:
-                thread_local.connection.close()
+                self._local.connection.close()
             except:
                 pass
-            del thread_local.connection
+            del self._local.connection
 
     def _init_database(self):
         """初始化数据库"""

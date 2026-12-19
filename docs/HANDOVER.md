@@ -71,3 +71,5 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 ## 历史工况比较验收
 
 见 [历史工况比较](PERIODS.md)。使用排口合成批次，改为 300 秒最大间隔，从首时刻开始比较两个一小时区间。甲烷量与各区间逐条积分交叉核对。运行 python -m pytest backend/tests/test_periods.py -q，前端运行 npm.cmd run test:e2e -- virtual-plant-v2-1 migration-parity。检查材料不足、超限、零可行、基准缺项及重载错出口。真实试点仍须核验出水、水量、成本及电耗台账，当前仅甲烷量自动来自归档。
+
+单站联调改用 [同源发布](STATION.md)。API 独立方案仍可用。站点适配前先核对旧启动目录产生的因子库和站点库，禁止默认合并。

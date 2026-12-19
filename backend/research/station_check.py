@@ -15,6 +15,7 @@ from app.recovery import initialize
 
 
 if __name__ == "__main__":
+    subprocess.run([sys.executable, str(ROOT / "backend/app/release.py")], check=True)
     work = ROOT / "work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work, prefix="station-test-") as d:

@@ -7,11 +7,11 @@ from factor_database import CarbonFactorDatabase
 
 
 class CarbonCalculator:
-    def __init__(self):
+    def __init__(self, factor_db=None):
         # 初始化因子数据库
         try:
             from factor_database import CarbonFactorDatabase
-            self.factor_db = CarbonFactorDatabase()
+            self.factor_db = factor_db if factor_db is not None else CarbonFactorDatabase()
         except:
             # 创建回退实现
             class FallbackCarbonFactorDatabase:

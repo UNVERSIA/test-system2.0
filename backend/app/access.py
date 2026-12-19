@@ -122,7 +122,10 @@ def install(app: FastAPI):
 
     @router.get("/status")
     def status(request: Request):
-        return {"required": getattr(request.app.state, "access", None) is not None}
+        result = {"required": getattr(request.app.state, "access", None) is not None}
+        if release := getattr(request.app.state, "release", None):
+            result["release"] = release
+        return result
 
     @router.post("/login")
     def login(data: Login, request: Request):
