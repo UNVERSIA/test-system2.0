@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..storage import DATA
+from .gateway_outlet import Outlet, validate_outlets, audit
 from .units import RULES, convert_value
 
 COLUMNS = ["tag", "timestamp", "value", "unit", "quality"]
@@ -49,6 +50,7 @@ class Register(BaseModel):
     site: str = Field(min_length=1, max_length=96)
     synthetic: bool = Field(strict=True)
     points: list[Point] = Field(min_length=1, max_length=256)
+    outlets: list[Outlet] = Field(default_factory=list, max_length=64)
 
 
 def read_file(path: Path) -> bytes:
@@ -214,7 +216,10 @@ class Collector:
             points = {p.tag: p for p in reg.points}
             if len(points) != len(reg.points) or any(p.unit_id not in self.units for p in reg.points):
                 raise ValueError
-            key = hashlib.sha256(reg.model_dump_json().encode()).hexdigest()
+            validate_outlets(reg.outlets, points)
+            # Keep the pre-outlet revision for unmodified registers.
+            serialized = reg.model_dump_json(exclude=None if reg.outlets else {"outlets"})
+            key = hashlib.sha256(serialized.encode()).hexdigest()
         except (ValueError, OSError, OverflowError):
             return self.fail("register", now)
         try:
@@ -293,6 +298,7 @@ class Collector:
                 return dict(result, status="offline")
             reg, key, rows = self.register, self.key, self.rows
             changes, result["events"] = self.changes, self.events
+            checked = self.checked
         for p in reg.points:
             row = rows.get(p.tag)
             state = point_state(p, row, now)
@@ -328,6 +334,10 @@ class Collector:
             try:
                 with closing(sqlite3.connect(self.database, timeout=2)) as db:
                     db.row_factory = sqlite3.Row
+                    db.execute("BEGIN")
+                    outlet = next((o for o in reg.outlets if selected in o.tags), None)
+                    if outlet:
+                        result["outlet"] = audit(db, key, reg, outlet, result["points"], checked)
                     history = db.execute("""SELECT stamp,value,reason,quality,first_seen FROM readings
                         WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",
                         (key, selected, rows[selected][0] if selected in rows else now.isoformat()))

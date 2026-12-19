@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import {computed,ref} from "vue"
+type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
+export type OutletAudit={location:string;unit_id:string;confirmed:boolean;formula:string
+  inputs:Array<{tag:string;name:string;timestamp:string|null;reason:string;value:number|null;unit:string}>
+  current:Frame|null;issues:string[];history:Frame[]}
+const props=defineProps<{audit:OutletAudit;site?:string;revision?:string;checked?:string;synthetic?:boolean}>()
+defineEmits<{select:[tag:string]}>()
+const horizon=ref(300)
+const valid=computed(()=>props.audit.history.filter(f=>f.kg_ch4_h!==null))
+const timely=computed(()=>valid.value.filter(f=>f.delay_s!==null && f.delay_s<horizon.value))
+const stamp=(s:string|null)=>s?new Date(s).toLocaleString("zh-CN",{hour12:false}):"本批缺报"
+const fmt=(v:number|null)=>v===null?"—":Number(v.toPrecision(6))
+function save(){
+  const payload={schema:"gateway-outlet-v1",...props,horizon_s:horizon.value,timely:timely.value.length}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}))
+  const a=document.createElement("a")
+  a.href=url
+  a.download="gateway-outlet.json"
+  a.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+</script>
+<template>
+  <details class="sync" data-testid="outlet-sync">
+    <summary>{{audit.location}} · 四表同步　<strong>{{audit.current?fmt(audit.current.kg_ch4_h)+' kg CH₄/h':'暂停估算'}}</strong></summary>
+    <p v-if="audit.current">单出口估算 · {{stamp(audit.current.stamp)}}　到齐用时 {{fmt(audit.current.delay_s)}} 秒</p>
+    <p v-else class="stop">{{audit.issues.join(' · ')}}</p>
+    <div class="tags">
+      <button v-for="p in audit.inputs" :key="p.tag" @click="$emit('select',p.tag)">
+        {{p.name}} · {{p.tag}}<b>{{fmt(p.value)}} {{p.unit}}</b>
+        <small>{{stamp(p.timestamp)}}</small>
+      </button>
+    </div>
+    <h4>缓存对齐复核</h4>
+    <label>假设提前量 <select v-model.number="horizon">
+      <option v-for="n in [60,300,900,1800]" :key="n" :value="n">{{n/60}} 分钟</option>
+    </select></label>
+    <span>及时 {{timely.length}} / {{audit.history.length}} 个时刻</span>
+    <div class="ticks">
+      <i v-for="f in audit.history" :key="f.stamp" :class="{ok:timely.includes(f)}"
+        :title="stamp(f.stamp)+' · '+(f.issues.join('、')||'到齐用时 '+fmt(f.delay_s)+' 秒')"></i>
+    </div>
+    <p>按四表出现过的采样时刻对齐。绿色为合格且在目标前到齐。未扣推理和通知时间，不代表全厂排放。</p>
+    <button @click="save">导出同步依据</button>　含厂站和仪表数据，仅限授权使用
+  </details>
+</template>
+<style scoped>
+.sync{background:#202530;border-radius:16px;color:white;padding:15px 16px;margin-top:12px;font-size:13px}
+summary{cursor:pointer;font-weight:600}
+.sync strong{color:#ffe082}
+.sync p,.sync small,.sync h4,.sync label{color:#dce6ec!important;font-size:12px}
+.sync p.stop{color:#ffd498!important}
+.tags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sync button,.sync select{font:inherit;border:none;border-radius:12px;padding:7px 10px;cursor:pointer;color:#17222e;background:#fff}
+.sync .tags button{text-align:left;background:#343b48;color:#ebeff2}
+.tags button:hover{background:#445565}
+.tags b{display:block;font-size:16px;margin:4px 0}
+.sync h4{margin:14px 0 7px}
+.sync span{display:inline-block;margin:6px}
+.ticks{display:flex;gap:1px;margin-top:10px}
+.ticks i{flex:1;max-width:16px;height:16px;background:#f7be82;border-radius:3px}
+.ticks i.ok{background:#7de0bb}
+</style>

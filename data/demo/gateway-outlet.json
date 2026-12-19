@@ -1,0 +1,50 @@
+{
+  "site": "寻清问碳 · 同步联调",
+  "synthetic": true,
+  "points": [
+    {
+      "tag": "GAS-01",
+      "name": "集气口甲烷",
+      "unit_id": "odor_system",
+      "metric": "ch4_concentration",
+      "unit": "ppm",
+      "max_age_s": 120
+    },
+    {
+      "tag": "QG-01",
+      "name": "工况气量",
+      "unit_id": "odor_system",
+      "metric": "gas_flow",
+      "unit": "m3/h",
+      "max_age_s": 120
+    },
+    {
+      "tag": "TG-01",
+      "name": "气温",
+      "unit_id": "odor_system",
+      "metric": "gas_temperature",
+      "unit": "°C",
+      "max_age_s": 120
+    },
+    {
+      "tag": "PG-01",
+      "name": "绝压",
+      "unit_id": "odor_system",
+      "metric": "gas_pressure",
+      "unit": "Pa",
+      "max_age_s": 120
+    }
+  ],
+  "outlets": [
+    {
+      "location": "出口 A",
+      "tags": [
+        "GAS-01",
+        "QG-01",
+        "TG-01",
+        "PG-01"
+      ],
+      "confirmed_dry_absolute": true
+    }
+  ]
+}

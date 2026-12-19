@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from "vue"
+import OutletSync,{type OutletAudit} from "./OutletSync.vue"
 import LocalBrief from "../wanzi/LocalBrief.vue"
 import {gatewayBrief} from "../wanzi/brief"
 import VirtualPlantScene from "./VirtualPlantScene.vue"
@@ -14,7 +15,7 @@ type Signoff={action:"ack"|"close";author:string;created:string;note:string}
 type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:string|null;checked:string;
   evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
   change?:{baseline:number;delta:number};samples:History[]}}
-type Snapshot={timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+type Snapshot={outlet?:OutletAudit;timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
 const mode=ref<"list"|"map"|"events"|"brief">("list")
@@ -123,7 +124,7 @@ async function refresh(){
   timer=window.setTimeout(refresh,5000)
 }
 function open(){pending.value=false;cursors.value=[];mode.value="list";selectedEvent.value=undefined;dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
-function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.timing=undefined;snapshot.value.change=null;void refresh()}
+function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.outlet=undefined;snapshot.value.timing=undefined;snapshot.value.change=null;void refresh()}
 const time=(v?:string|null)=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—'
 const num=(v:number|null)=>v===null?'—':String(Number(v.toPrecision(6)))
 const horizon=ref(300)
@@ -260,6 +261,9 @@ const series=computed(()=>{
             <div v-else>需要连续六条有效采样，超时或异常后重新积累。</div>
             <small>台账设定绝对变化 ≥ {{active.change_limit}} {{active.unit}} · 仅提示核查</small>
           </aside>
+          <OutletSync v-if="snapshot.outlet" :key="(snapshot.revision||'')+active.tag" :audit="snapshot.outlet"
+            :site="snapshot.site" :checked="snapshot.checked" :synthetic="snapshot.synthetic" :revision="snapshot.revision"
+            @select="inspectTag" />
           <details class="timing" v-if="snapshot.timing && snapshot.history.length" :key="active.tag">
             <summary>采集延迟　{{snapshot.timing.p95_s===null?'暂无已知时延':'P95 '+num(snapshot.timing.p95_s)+' 秒'}}　·　超时 {{snapshot.timing.late}} 条</summary>
             <div class="budget">
