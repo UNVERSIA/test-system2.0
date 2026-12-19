@@ -20,6 +20,7 @@ type Snapshot={outlet?:OutletAudit;timing?:Timing;more?:boolean;events?:Incident
 const archiveBatch=ref<{import_id:string;site:string;original_filename:string;revision:string;source_classification:string}>()
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
+const detailOpen=ref(false)
 const mode=ref<"list"|"map"|"events"|"brief">("list")
 const pending=ref(false), cursors=ref<number[]>([])
 function pageEvents(direction:number){
@@ -162,7 +163,7 @@ const series=computed(()=>{
 </script>
 <template>
   <button class="open-monitor" @click="open">只读网关监测 ↗</button>
-  <dialog ref="dialog" :class="{wide:mode!=='list'}" aria-label="只读网关监测" class="gateway" @close="stop();mode='list';selectedEvent=undefined">
+  <dialog ref="dialog" :class="{wide:mode!=='list'}" aria-label="只读网关监测" class="gateway" @close="stop();detailOpen=false;mode='list';selectedEvent=undefined">
     <header><div><small>运行监测　/　只读</small><h2>{{snapshot.site||'网关状态'}}</h2></div>
       <b v-if="snapshot.status==='connected'">{{snapshot.synthetic?'合成联调数据':'网关记录 · 来源待现场核实'}}</b>
       <button @click="refresh">立即刷新</button><button @click="dialog?.close()">关闭监测</button>
@@ -175,12 +176,13 @@ const series=computed(()=>{
       <div class="strip">采集检查　{{time(snapshot.checked)}}　 ·　每 5 秒刷新　 ·　{{snapshot.points.length}} 个测点
         <strong>需核查 {{count}}</strong>　台账 {{snapshot.revision?.slice(0,8)}}</div>
       <nav aria-label="网关视图">
-        <button :aria-pressed="mode==='list'" @click="mode='list'">全部测点</button>
-        <button :aria-pressed="mode==='map'" @click="mode='map'">三维定位</button>
-        <button :aria-pressed="mode==='events'" @click="mode='events'">事件记录</button>
-        <button :aria-pressed="mode==='brief'" @click="mode='brief'">烷仔复核</button>
+        <button :aria-pressed="mode==='list'" @click="detailOpen=false;mode='list'">全部测点</button>
+        <button :aria-pressed="mode==='map'" @click="detailOpen=false;mode='map'">三维定位</button>
+        <button :aria-pressed="mode==='events'" @click="detailOpen=false;mode='events'">事件记录</button>
+        <button :aria-pressed="mode==='brief'" @click="detailOpen=false;mode='brief'">烷仔复核</button>
       </nav>
-      <div class="columns">
+      <button v-if="mode==='list' && detailOpen && active" class="back" @click="detailOpen=false">‹ 返回测点</button>
+      <div class="columns" :class="{detail:detailOpen && active}">
         <section v-if="mode==='brief'">
           <LocalBrief v-if="brief" :key="snapshot.revision" :data="brief" :active="tag" @locate="inspectTag($event.tag)"/>
           <p v-else>缺少可复核的采集快照</p>
@@ -197,7 +199,7 @@ const series=computed(()=>{
           </div>
           <p>橙色表示需核查。无标签的构筑物仅用于定位，不显示模拟液位、流向或设备运行状态。</p>
           <div class="group">
-            <button v-for="p in group" :key="p.tag" :aria-pressed="p.tag===tag" @click="select(p)">
+            <button v-for="p in group" :key="p.tag" :aria-pressed="p.tag===tag" @click="select(p);detailOpen=true">
               {{p.name}} · {{p.tag}}　{{needsReview(p)?labels[p.review?'review':p.reason]:num(p.value)+' '+p.unit}}
             </button>
           </div>
@@ -237,13 +239,13 @@ const series=computed(()=>{
               <small> 仅登记人工复核，不改变仪表读数。</small>
             </form>
             <div role="status">{{feedback}}</div>
-            <button @click="mode='map'">定位当前测点</button> <button @click="exportIncident">导出事件依据</button>
+            <button @click="detailOpen=false;mode='map'">定位当前测点</button> <button @click="exportIncident">导出事件依据</button>
           </article>
         </section>
-        <section v-else>
+        <section v-else class="points">
           <div class="toolbar"><input v-model="filter" aria-label="搜索网关测点" placeholder="位号、区域、测点名"><label><input type="checkbox" v-model="issues"> 仅需核查</label></div>
           <div class="inventory">
-            <button v-for="p in visible" :key="p.tag" :aria-pressed="tag===p.tag" @click="select(p)">
+            <button v-for="p in visible" :key="p.tag" :aria-pressed="tag===p.tag" @click="select(p);detailOpen=true">
               <span>{{p.name}}<small>{{p.area}} · {{p.tag}}</small></span>
               <span>{{num(p.value)}} {{p.unit}}<small :class="{warn:needsReview(p)}">{{labels[p.review?'review':p.reason]}} · {{p.age_s===null?'无时间':p.age_s+' 秒前'}}</small></span>
             </button>
@@ -263,6 +265,25 @@ const series=computed(()=>{
             <div v-else>需要连续六条有效采样，超时或异常后重新积累。</div>
             <small>台账设定绝对变化 ≥ {{active.change_limit}} {{active.unit}} · 仅提示核查</small>
           </aside>
+          <h3>近期采样　<small>本机缓存 · 最多 120 条</small></h3>
+          <svg v-if="series.length" viewBox="0 0 580 160" aria-label="测点采样趋势">
+            <g fill="#325066" font-size="12" v-if="range.length">
+              <text v-if="range[0]!==range[1]" x="6" y="22">{{num(range[1])}}</text>
+              <text x="6" :y="range[0]===range[1]?82:137">{{num(range[0])}}</text>
+            </g>
+            <path d="M86 18H568M86 76H568M86 133H568" stroke="#dce7eb" fill="none"/>
+            <g v-for="(r,i) in series" :key="r.stamp">
+              <line v-if="r.link" :x1="series[i-1].x" :x2="r.x" :y1="series[i-1].y" :y2="r.y" stroke="#00897d" stroke-width="2"/>
+              <circle :cx="r.x" :cy="r.y" r="3.5" :fill="r.value===null?'#b94728':'#00897d'"><title>{{time(r.stamp)}} · {{num(r.value)}} {{active.unit}} · {{labels[r.reason]}}</title></circle>
+            </g>
+          </svg>
+          <div v-if="series.length" class="axis"><small>{{time(series[0].stamp)}}</small><small>{{time(series[series.length-1].stamp)}}</small></div>
+          <p v-else>尚无历史采样</p>
+          <p>红点为无效记录。超时断线，不补零。图形纵轴随窗口缩放，浓度不等于排放量。</p>
+          <div class="recent"><div v-for="r in snapshot.history.slice(-12).reverse()" :key="r.stamp">{{time(r.stamp)}}　{{num(r.value)}} {{active.unit}}　{{r.quality}}　{{labels[r.reason]}}</div></div>
+        </section>
+        <section v-if="active" class="checks">
+          <h3>采集与核对</h3>
           <OutletSync v-if="snapshot.outlet" :key="(snapshot.revision||'')+active.tag" :audit="snapshot.outlet"
             :site="snapshot.site" :checked="snapshot.checked" :synthetic="snapshot.synthetic" :revision="snapshot.revision"
             @select="inspectTag" @archived="archiveBatch=$event" />
@@ -286,22 +307,7 @@ const series=computed(()=>{
             <tbody><tr v-for="r in snapshot.history.slice().reverse()" :key="r.stamp"><td>{{time(r.stamp)}}</td><td>{{time(r.first_seen)}}</td><td>{{num(r.delay_s)}}</td></tr></tbody></table></div>
             <button @click="exportTiming">导出时效依据</button>
           </details>
-          <h3>近期采样　<small>本机缓存 · 最多 120 条</small></h3>
-          <svg v-if="series.length" viewBox="0 0 580 160" aria-label="测点采样趋势">
-            <g fill="#325066" font-size="12" v-if="range.length">
-              <text v-if="range[0]!==range[1]" x="6" y="22">{{num(range[1])}}</text>
-              <text x="6" :y="range[0]===range[1]?82:137">{{num(range[0])}}</text>
-            </g>
-            <path d="M86 18H568M86 76H568M86 133H568" stroke="#dce7eb" fill="none"/>
-            <g v-for="(r,i) in series" :key="r.stamp">
-              <line v-if="r.link" :x1="series[i-1].x" :x2="r.x" :y1="series[i-1].y" :y2="r.y" stroke="#00897d" stroke-width="2"/>
-              <circle :cx="r.x" :cy="r.y" r="3.5" :fill="r.value===null?'#b94728':'#00897d'"><title>{{time(r.stamp)}} · {{num(r.value)}} {{active.unit}} · {{labels[r.reason]}}</title></circle>
-            </g>
-          </svg>
-          <div v-if="series.length" class="axis"><small>{{time(series[0].stamp)}}</small><small>{{time(series[series.length-1].stamp)}}</small></div>
-          <p v-else>尚无历史采样</p>
-          <p>红点为无效记录。超时断线，不补零。图形纵轴随窗口缩放，浓度不等于排放量。</p>
-          <div class="recent"><div v-for="r in snapshot.history.slice(-12).reverse()" :key="r.stamp">{{time(r.stamp)}}　{{num(r.value)}} {{active.unit}}　{{r.quality}}　{{labels[r.reason]}}</div></div>
+          <p v-if="!snapshot.outlet && !snapshot.history.length">等待采样记录</p>
         </section>
       </div>
     </template>
@@ -375,14 +381,43 @@ const series=computed(()=>{
 .arrivals table{width:100%;text-align:left;font-size:12px}
 .arrivals th{position:sticky;top:0;background:#f5f4ef}
 .gateway .timing button{background:#242732;color:white}
+
+.gateway[open]{position:fixed;inset:0;box-sizing:border-box;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;display:flex;flex-direction:column;border-radius:0;overflow:hidden}
+.gateway header{padding:12px 22px}
+.gateway header h2{font-size:18px;overflow-wrap:anywhere}
+.gateway header button,.gateway nav button{border:none}
+.gateway nav button[aria-pressed=true]{background:#242732;color:white}
+.gateway .columns{flex:1;min-height:0;gap:14px;padding:14px;grid-template-columns:minmax(306px,25%) minmax(0,1fr) minmax(350px,31%);overflow:auto}
+.gateway .columns>section{margin:0;overflow:auto;overflow-wrap:anywhere}
+.gateway .points{display:flex;flex-direction:column}
+.gateway .inventory{max-height:none}
+.gateway .checks h3{margin:3px 0 16px}
+.gateway .instrument h2{font-size:38px}
+.gateway .back{display:none}
+.gateway.wide .columns{grid-template-columns:54% 1fr;grid-template-rows:minmax(0,1fr) auto}
+.gateway.wide .columns>section:first-child{grid-row:span 2}
+.gateway.wide .checks{max-height:32vh}
+@media(min-width:801px) and (max-width:1110px){
+ .gateway:not(.wide) .columns{grid-template-columns:310px 1fr;grid-template-rows:minmax(0,1fr) auto}
+ .points{grid-row:span 2}
+ .checks{max-height:32vh}
+}
 @media(max-width:800px){
-  .gateway .columns,.gateway.wide .columns{grid-template-columns:minmax(0,1fr)}
-  .gateway .instrument{margin:0 14px 14px!important}
-  .gateway nav,.toolbar{flex-wrap:wrap}
-  .gateway .inventory{max-height:26vh}
-  .gateway .strip{font-size:12px}
-  .gateway header{padding:14px}
-  .gateway header h2{font-size:17px}
-  .gateway .arrivals table{min-width:420px}
+ .gateway .columns,.gateway.wide .columns{display:block;padding:10px}
+ .gateway .columns>section{padding:14px;margin-bottom:10px}
+ .gateway.wide .checks{max-height:none}
+ .gateway:not(.wide) .columns:not(.detail)>:not(.points),.gateway .detail .points{display:none}
+ .gateway .back{display:block;align-self:flex-start;margin:8px 12px 0;border:0;padding:6px 12px}
+ .gateway nav{margin:8px 10px 0;gap:4px}
+ .gateway nav button{flex:1;padding:10px 0;font-size:12px}
+ .toolbar{flex-wrap:wrap}
+ .gateway .strip{font-size:12px;padding:9px 14px 0;line-height:1.7}
+ .strip strong{margin:0 4px}
+ .gateway header{padding:12px 14px;gap:6px}
+ .gateway header div{width:100%}
+ .gateway header small{display:none}
+ .gateway header h2{font-size:16px}
+ .gateway header button{font-size:12px;padding:9px}
+ .gateway .arrivals table{min-width:420px}
 }
 </style>

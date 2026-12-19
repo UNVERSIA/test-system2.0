@@ -84,4 +84,25 @@ function reset(){
 .studio .campus-home .vp-unit-label:hover,.studio .campus-home .vp-unit-label.selected{background:#ebfff6;color:#132b3d}
 .campus-home .vp-unit-label.selected:before{background:#078677}
 @media(max-width:1250px){.campus-home button{padding:9px 12px}.campus-home .campus-pick{bottom:112px}}
+@media(max-width:850px){
+ .campus-home header{top:14px;left:16px;right:16px}
+ .campus-brand{font-size:16px;gap:10px}
+ .campus-home nav{top:48px}
+ .campus-home nav,.campus-home .dock{width:min(94vw,420px);box-sizing:border-box}
+ .campus-home button{font-size:13px;padding:11px 12px}
+ .campus-home :is(nav,.dock) button{flex:auto;padding:11px 2px;white-space:nowrap}
+ .campus-home .intro{top:126px;left:5%}
+ .campus-home h1{font-size:28px;margin-bottom:4px}
+ .campus-home .intro span{font-size:12px}
+ .campus-home .dock{bottom:calc(12px + env(safe-area-inset-bottom))}
+ .campus-home :is(.campus-flow,.campus-pick){bottom:calc(82px + env(safe-area-inset-bottom));left:4%;right:4%;padding:14px 18px}
+ .campus-home strong{font-size:26px;margin:5px 0}
+ .campus-home .campus-flow button{position:absolute;right:18px;top:22px;width:auto;border:none}
+ .studio .campus-home .vp-unit-label{font-size:12px;padding:8px 9px}
+}
+@media(max-width:850px) and (max-height:540px){
+ .campus-home nav,.campus-home .intro{display:none}
+ .campus-home .dock{right:12px;left:auto;transform:none;width:50%}
+ .campus-home :is(.campus-flow,.campus-pick){bottom:12px;right:auto;left:12px;padding:8px}
+}
 </style>

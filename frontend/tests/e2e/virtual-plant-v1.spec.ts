@@ -183,3 +183,20 @@ test('简洁首页支持选区、巡检、昼夜和进入专业工作台',async(
   await page.getByText('厂区总览').click()
   await expect(home.locator('canvas.ready')).toHaveCount(1)
 })
+
+test.describe('手机巡检',()=>{
+  test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  test('首页触控选区和返回',async({page})=>{
+    await page.goto('/3d')
+    const home=page.locator('.campus-home')
+    await expect(home.locator('canvas.ready')).toBeVisible()
+    const tank=home.getByRole('button',{name:'好氧池',exact:true})
+    await expect(tank).toBeVisible()
+    await page.screenshot({path:'../work/home-phone.png'})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+    await tank.tap()
+    await home.getByText('近景巡检').tap()
+    await home.getByText('返回全厂').tap()
+    await expect(tank).toBeVisible()
+  })
+})

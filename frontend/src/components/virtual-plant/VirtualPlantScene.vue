@@ -691,11 +691,13 @@ function updateLabels() {
   }
   labels.value = projected;
 }
+let closeUp = false
 function resize() {
   if (!host.value) return;
   const width = Math.max(host.value.clientWidth, 1),
     height = Math.max(host.value.clientHeight, 1);
   camera.aspect = width / height;
+  if (props.showcase) camera.zoom = closeUp ? 1 : Math.min(1, camera.aspect * .91);
   camera.updateProjectionMatrix();
   renderer.setSize(width, height, false);
 }
@@ -727,6 +729,7 @@ function pick(event: PointerEvent) {
   else void store.selectUnit(data.unitId);
 }
 function inspect() {
+  if(props.showcase){closeUp=true;resize()}
   const cfg=selectedLayout();
   if(!cfg) return;
   if (!props.gateway) store.autoCruise=false;
@@ -748,7 +751,7 @@ function inspectHeader(){
 function resetView() {
   if (!props.gateway) store.autoCruise=false;
   camera.position.set(12, 27, 34);
-  if(props.showcase)camera.position.set(17,21,33);
+  if(props.showcase){camera.position.set(17,21,33);closeUp=false;resize()}
   controls.target.set(0, 0, -2);
   controls.update();
 }
