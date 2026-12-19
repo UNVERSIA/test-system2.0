@@ -4,10 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc -b && vite build",
-    "test": "vitest run",
-    "test:e2e": "playwright test"
+    "dev": "node --import ./project-env.mjs ./node_modules/vite/bin/vite.js",
+    "build": "node --import ./project-env.mjs ./node_modules/vue-tsc/bin/vue-tsc.js -b && node --import ./project-env.mjs ./node_modules/vite/bin/vite.js build",
+    "test": "node --import ./project-env.mjs ./node_modules/vitest/vitest.mjs run",
+    "test:e2e": "node --import ./project-env.mjs ./node_modules/@playwright/test/cli.js test"
   },
   "dependencies": {
     "@vitejs/plugin-vue": "latest",

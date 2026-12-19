@@ -28,10 +28,15 @@ export type Rolling=Detection & {
   }>
 }
 
+type Risk={status:"insufficient";positives:number}|{
+  status:"evaluated";scores:number[];cutoff:number;threshold:number;prevalence:number
+  brier:number;baseline_brier:number;early:number;eligible:number;false_starts:number
+  false_points:number;signals:number
+}
 export type Horizon={
   steps:number;seconds:number;windows:number;reason?:string;chosen:string;wins:Record<string,number>
   beat_both:boolean;reference_mae:number
-  final:{count:number;metrics:Record<string,Metric>;high_values:High
+  final:{risk:Risk;predictions:Array<{timestamp:string;origin:string;actual:number}>;count:number;metrics:Record<string,Metric>;high_values:High
     events:{eligible:number;unknown:number
       methods:Record<string,{early:number;late:number;already_high:number;missed:number;false_starts:number;duplicates:number;uncertain:number}>
       episodes:Array<{start:string;end:string;status:string;issued?:string;lead_seconds?:number;peak:number;samples:number;left_unknown:boolean;right_unknown:boolean}>}

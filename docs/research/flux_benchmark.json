@@ -43,6 +43,31 @@
                   "rmse": 1.3431345916039663,
                   "bias": -0.08041385802386292
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.34261,
+                "cutoff": 0.2,
+                "positives": 8,
+                "train_count": 84,
+                "count": 36,
+                "status": "evaluated",
+                "prevalence": 0.09523809523809523,
+                "brier": 0.13014279620471636,
+                "baseline_brier": 0.12150415721844292,
+                "actual": 5,
+                "false_points": 5,
+                "signals": 6,
+                "eligible": 5,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 5,
+                "false_starts": 5,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -73,6 +98,31 @@
                   "rmse": 1.314661801481071,
                   "bias": -0.02366570125830616
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.40641,
+                "cutoff": 0.2,
+                "positives": 12,
+                "train_count": 120,
+                "count": 36,
+                "status": "evaluated",
+                "prevalence": 0.1,
+                "brier": 0.06519717158989685,
+                "baseline_brier": 0.054444444444444455,
+                "actual": 2,
+                "false_points": 3,
+                "signals": 3,
+                "eligible": 2,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 2,
+                "false_starts": 2,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -103,6 +153,31 @@
                   "rmse": 1.3261055539146955,
                   "bias": 0.003153156913819341
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.34261,
+                "cutoff": 0.2,
+                "positives": 15,
+                "train_count": 156,
+                "count": 36,
+                "status": "evaluated",
+                "prevalence": 0.09615384615384616,
+                "brier": 0.11004737108327342,
+                "baseline_brier": 0.0989891518737672,
+                "actual": 4,
+                "false_points": 9,
+                "signals": 10,
+                "eligible": 4,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 4,
+                "false_starts": 5,
+                "duplicates": 0,
+                "uncertain": 1,
+                "early_fraction": 0.0
               }
             }
           ],
@@ -139,6 +214,31 @@
                 "rmse": 0.8656137733592549,
                 "bias": 0.07422736412269151
               }
+            },
+            "risk": {
+              "protocol": "high-target-v1",
+              "threshold": 2.34261,
+              "cutoff": 0.2,
+              "positives": 19,
+              "train_count": 192,
+              "count": 49,
+              "status": "evaluated",
+              "prevalence": 0.09895833333333333,
+              "brier": 0.06558079206376079,
+              "baseline_brier": 0.058899894593253975,
+              "actual": 3,
+              "false_points": 5,
+              "signals": 6,
+              "eligible": 2,
+              "unknown": 1,
+              "early": 0,
+              "late": 0,
+              "already_high": 0,
+              "missed": 2,
+              "false_starts": 2,
+              "duplicates": 0,
+              "uncertain": 1,
+              "early_fraction": 0.0
             },
             "high_values": {
               "threshold": 2.34261,
@@ -256,6 +356,31 @@
                   "rmse": 1.2894226846264207,
                   "bias": -0.048926528788499186
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.34261,
+                "cutoff": 0.2,
+                "positives": 7,
+                "train_count": 76,
+                "count": 32,
+                "status": "evaluated",
+                "prevalence": 0.09210526315789473,
+                "brier": 0.16316000812643405,
+                "baseline_brier": 0.1359504847645429,
+                "actual": 5,
+                "false_points": 7,
+                "signals": 8,
+                "eligible": 5,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 1,
+                "missed": 4,
+                "false_starts": 4,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -286,6 +411,31 @@
                   "rmse": 1.3654440948565942,
                   "bias": 0.0025045046245745807
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.40641,
+                "cutoff": 0.2,
+                "positives": 11,
+                "train_count": 110,
+                "count": 32,
+                "status": "evaluated",
+                "prevalence": 0.1,
+                "brier": 0.03952079167466895,
+                "baseline_brier": 0.03500000000000001,
+                "actual": 1,
+                "false_points": 3,
+                "signals": 3,
+                "eligible": 1,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 1,
+                "false_starts": 2,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -316,6 +466,31 @@
                   "rmse": 1.596726805357709,
                   "bias": 0.0544716294236226
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.29401,
+                "cutoff": 0.2,
+                "positives": 14,
+                "train_count": 144,
+                "count": 32,
+                "status": "evaluated",
+                "prevalence": 0.09722222222222222,
+                "brier": 0.14845869854425073,
+                "baseline_brier": 0.11014660493827157,
+                "actual": 4,
+                "false_points": 9,
+                "signals": 10,
+                "eligible": 3,
+                "unknown": 1,
+                "early": 0,
+                "late": 0,
+                "already_high": 1,
+                "missed": 2,
+                "false_starts": 3,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             }
           ],
@@ -352,6 +527,31 @@
                 "rmse": 0.9971306183445122,
                 "bias": 0.09301353010225409
               }
+            },
+            "risk": {
+              "protocol": "high-target-v1",
+              "threshold": 2.40641,
+              "cutoff": 0.2,
+              "positives": 17,
+              "train_count": 178,
+              "count": 45,
+              "status": "evaluated",
+              "prevalence": 0.09550561797752809,
+              "brier": 0.0587112037633407,
+              "baseline_brier": 0.045076379245044824,
+              "actual": 2,
+              "false_points": 11,
+              "signals": 12,
+              "eligible": 2,
+              "unknown": 0,
+              "early": 0,
+              "late": 0,
+              "already_high": 0,
+              "missed": 2,
+              "false_starts": 8,
+              "duplicates": 0,
+              "uncertain": 1,
+              "early_fraction": 0.0
             },
             "high_values": {
               "threshold": 2.40641,
@@ -469,6 +669,31 @@
                   "rmse": 1.509501921196261,
                   "bias": -0.2770594032959449
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.02408,
+                "cutoff": 0.2,
+                "positives": 6,
+                "train_count": 65,
+                "count": 26,
+                "status": "evaluated",
+                "prevalence": 0.09230769230769231,
+                "brier": 0.21376187950202724,
+                "baseline_brier": 0.1653254437869823,
+                "actual": 5,
+                "false_points": 5,
+                "signals": 5,
+                "eligible": 5,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 5,
+                "false_starts": 2,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -499,6 +724,31 @@
                   "rmse": 1.3860369530185586,
                   "bias": -0.08513284082119502
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.40641,
+                "cutoff": 0.2,
+                "positives": 9,
+                "train_count": 96,
+                "count": 25,
+                "status": "evaluated",
+                "prevalence": 0.09375,
+                "brier": 0.0486723127548331,
+                "baseline_brier": 0.0412890625,
+                "actual": 1,
+                "false_points": 2,
+                "signals": 2,
+                "eligible": 1,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 1,
+                "false_starts": 1,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             },
             {
@@ -529,6 +779,31 @@
                   "rmse": 1.0253486585392073,
                   "bias": 0.06404195676953846
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 2.29401,
+                "cutoff": 0.2,
+                "positives": 12,
+                "train_count": 125,
+                "count": 25,
+                "status": "evaluated",
+                "prevalence": 0.096,
+                "brier": 0.08672575884345565,
+                "baseline_brier": 0.07385599999999995,
+                "actual": 2,
+                "false_points": 6,
+                "signals": 6,
+                "eligible": 2,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 2,
+                "false_starts": 5,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": 0.0
               }
             }
           ],
@@ -565,6 +840,31 @@
                 "rmse": 0.6193787889214453,
                 "bias": -0.05443709770042206
               }
+            },
+            "risk": {
+              "protocol": "high-target-v1",
+              "threshold": 2.29401,
+              "cutoff": 0.2,
+              "positives": 15,
+              "train_count": 155,
+              "count": 41,
+              "status": "evaluated",
+              "prevalence": 0.0967741935483871,
+              "brier": 0.051669449576752735,
+              "baseline_brier": 0.04870434760539074,
+              "actual": 2,
+              "false_points": 0,
+              "signals": 0,
+              "eligible": 2,
+              "unknown": 0,
+              "early": 0,
+              "late": 0,
+              "already_high": 0,
+              "missed": 2,
+              "false_starts": 0,
+              "duplicates": 0,
+              "uncertain": 0,
+              "early_fraction": 0.0
             },
             "high_values": {
               "threshold": 2.29401,
@@ -1069,6 +1369,31 @@
                   "rmse": 0.017201808452152093,
                   "bias": 0.005073905736230624
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 0.308144,
+                "cutoff": 0.2,
+                "positives": 5,
+                "train_count": 54,
+                "count": 24,
+                "status": "evaluated",
+                "prevalence": 0.09259259259259259,
+                "brier": 0.21716649231754168,
+                "baseline_brier": 0.2801783264746227,
+                "actual": 8,
+                "false_points": 9,
+                "signals": 16,
+                "eligible": 2,
+                "unknown": 2,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 2,
+                "false_starts": 3,
+                "duplicates": 0,
+                "uncertain": 2,
+                "early_fraction": 0.0
               }
             },
             {
@@ -1099,6 +1424,31 @@
                   "rmse": 0.01182948835137286,
                   "bias": 7.744475144873435e-05
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 0.321853,
+                "cutoff": 0.2,
+                "positives": 7,
+                "train_count": 78,
+                "count": 23,
+                "status": "evaluated",
+                "prevalence": 0.08974358974358974,
+                "brier": 0.0013317438758614127,
+                "baseline_brier": 0.008053911900065743,
+                "actual": 0,
+                "false_points": 0,
+                "signals": 0,
+                "eligible": 0,
+                "unknown": 0,
+                "early": 0,
+                "late": 0,
+                "already_high": 0,
+                "missed": 0,
+                "false_starts": 0,
+                "duplicates": 0,
+                "uncertain": 0,
+                "early_fraction": null
               }
             },
             {
@@ -1129,6 +1479,31 @@
                   "rmse": 0.015402340768523017,
                   "bias": 0.0030464547974066894
                 }
+              },
+              "risk": {
+                "protocol": "high-target-v1",
+                "threshold": 0.311433,
+                "cutoff": 0.2,
+                "positives": 10,
+                "train_count": 101,
+                "count": 23,
+                "status": "evaluated",
+                "prevalence": 0.09900990099009901,
+                "brier": 0.09975406354325593,
+                "baseline_brier": 0.1144090732792608,
+                "actual": 3,
+                "false_points": 2,
+                "signals": 3,
+                "eligible": 2,
+                "unknown": 0,
+                "early": 0,
+                "late": 1,
+                "already_high": 0,
+                "missed": 1,
+                "false_starts": 1,
+                "duplicates": 0,
+                "uncertain": 1,
+                "early_fraction": 0.0
               }
             }
           ],
@@ -1165,6 +1540,31 @@
                 "rmse": 0.16690377071072943,
                 "bias": -0.001951659487179013
               }
+            },
+            "risk": {
+              "protocol": "high-target-v1",
+              "threshold": 0.312234,
+              "cutoff": 0.2,
+              "positives": 12,
+              "train_count": 124,
+              "count": 32,
+              "status": "evaluated",
+              "prevalence": 0.0967741935483871,
+              "brier": 0.2951493670607341,
+              "baseline_brier": 0.2613813735691988,
+              "actual": 10,
+              "false_points": 12,
+              "signals": 17,
+              "eligible": 5,
+              "unknown": 1,
+              "early": 0,
+              "late": 2,
+              "already_high": 0,
+              "missed": 3,
+              "false_starts": 3,
+              "duplicates": 0,
+              "uncertain": 0,
+              "early_fraction": 0.0
             },
             "high_values": {
               "threshold": 0.312234,

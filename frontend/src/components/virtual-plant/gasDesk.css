@@ -1,0 +1,38 @@
+.gas-desk{box-sizing:border-box;background:#f5f4ef;color:#22262d;border:0;border-radius:28px;padding:24px 28px;box-shadow:0 28px 84px #18243030;font-family:system-ui,"Microsoft YaHei",sans-serif}
+.gas-desk::backdrop{background:#23242c63;backdrop-filter:blur(9px)}
+.gas-desk>header{padding:0 0 12px;overflow-wrap:anywhere}
+.gas-desk h2{font-size:24px;letter-spacing:.02em}
+.gas-desk small,.gas-desk .dates{color:#595f67}
+.gas-desk button,.gas-desk select,.gas-desk input{border:1px solid #dedfda;border-radius:12px;color:#20242d;padding:9px 12px}
+.gas-desk button{border-radius:24px;font-weight:500;transition:background .2s}
+.gas-desk button:hover:not(:disabled){background:#ffe279;color:#171b24}
+.gas-desk button.primary,.gas-desk nav button[aria-pressed=true]{color:white;background:#20232d;border-color:transparent}
+.gas-desk .toolbar{margin-bottom:16px}
+.gas-desk nav{display:flex;gap:2px;padding:4px;background:white;border-radius:24px;margin-right:auto;flex-wrap:wrap}
+.gas-desk nav button{border:none;padding:8px 15px}
+.gas-desk .toolbar .primary{margin-left:0}
+.gas-desk .cards{grid-template-columns:1.15fr 1fr 1.1fr 1fr;gap:12px;margin:0 0 12px}
+.gas-desk .cards div{background:white;color:#555965;padding:18px;border-radius:20px;font-size:13px}
+.gas-desk .cards b{margin-top:10px;font-size:21px;color:#20232d;font-weight:550}
+.gas-desk .cards div:first-child{background:radial-gradient(ellipse at 95% 120%,#80704b,transparent 58%),#21242c;color:white}
+.gas-desk .cards div:first-child b{color:#ffe37c}
+.gas-desk .cards .coverage{background:linear-gradient(120deg,#d8e4e0,#e4eade);position:relative}
+.coverage i{float:right;display:block;width:42px;aspect-ratio:1;border-radius:50%;background:conic-gradient(#23675f var(--filled),white 0);mask:radial-gradient(closest-side,transparent 70%,black 72%);margin-top:6px}
+.gas-desk .overview>p{margin:10px 3px;color:#565963;font-size:13px}
+.gas-desk fieldset,.gas-desk .plot,.gas-desk .model,.gas-desk .records,.gas-desk .changes{background:white;border-radius:20px;padding:18px 20px;border:none;overflow:auto}
+.gas-desk .warning{border-radius:14px;background:#f8e9d6}
+.gas-desk .changes{margin-top:12px}
+.gas-desk .driver-grid div{border-radius:14px;background:#f5f5f3}
+.gas-desk .plot g{cursor:pointer}
+.gas-desk .plot g:hover{filter:brightness(.85)}
+.gas-desk .plot g:hover .hit{fill:#efc59c}
+.gas-desk .spotlight{background:#fff0bf;outline:2px solid #bd8732;outline-offset:-2px}
+.gas-desk .plot svg{border-radius:10px}
+.gas-desk input[type=checkbox]{padding:0}
+.gas-desk :deep(.lead-grid>div){background:#242732;border-radius:20px;padding:20px}
+.gas-desk :deep(.lead-grid b){font-size:28px;font-weight:500;margin:7px 0;color:#ffdf77}
+.gas-desk :deep(.outlook details){background:white;border-radius:18px;margin:9px 0;padding:14px 18px;overflow:auto}
+.gas-desk :deep(.outlook summary){font-size:14px;color:#242732}
+.gas-desk :deep(.outlook details[open] summary){margin-bottom:10px}
+@media(max-width:960px){.gas-desk .cards,.gas-desk .driver-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.gas-desk{padding:14px}.gas-desk .fields,.gas-desk :deep(.lead-grid){grid-template-columns:1fr}.gas-desk .cards div{padding:12px}.coverage i{display:none}.gas-desk .cards b{font-size:16px}.gas-desk nav button{padding:8px}.gas-desk .toolbar{gap:6px}.gas-desk h2{font-size:20px}}

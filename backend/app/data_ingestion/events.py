@@ -1,7 +1,8 @@
 """Retrospective event diagnostics. Never used for fitting or selection."""
 
 
-def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details):
+def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details, *, signal_threshold=None):
+    cutoff = threshold if signal_threshold is None else signal_threshold
     contiguous = [False] + [(b[0]-a[0]).total_seconds() == cadence
                             for a, b in zip(test, test[1:])]
     runs = []
@@ -22,12 +23,12 @@ def evaluate_events(test, forecasts, threshold, cadence, step, chosen, details):
         triggers = {}
         false = duplicates = uncertain = 0
         for i, value in enumerate(values):
-            if value <= threshold:
+            if value <= cutoff:
                 continue
             if not contiguous[i]:
                 uncertain += 1
                 continue
-            if values[i-1] > threshold:
+            if values[i-1] > cutoff:
                 continue
             idx = owners.get(i)
             if idx is None:

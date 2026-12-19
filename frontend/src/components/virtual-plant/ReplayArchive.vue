@@ -104,4 +104,13 @@ onMounted(async () => {
 article { padding:12px 4px; border-bottom:1px solid #93aebe55; font-size:13px; overflow-wrap:anywhere; }
 small { display:block; margin-top:5px; font-size:12px; }
 [role=alert] { color:#c04c29; }
+#archive{background:#f5f4ef;border:none;border-radius:22px;padding:18px;color:#24262e}
+#archive h3{font-size:19px;color:inherit}
+#archive :is(input,select,button){border-radius:18px;border:0;background:#fff;color:#222631;padding:10px 14px}
+#archive article{background:white;padding:16px;margin:8px 0;border:0;border-radius:18px}
+#archive article strong{color:#23252f}
+#archive article small{color:#545c62}
+#archive .actions button{background:#eff2ed}
+#archive .actions button:first-child{background:#242732;color:white}
+#archive button:hover:not(:disabled){background:#ffe27d;color:#222631}
 </style>

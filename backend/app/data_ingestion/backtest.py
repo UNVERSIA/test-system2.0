@@ -51,9 +51,13 @@ def predict(train, test):
     }
 
 
+def training_p90(train):
+    return sorted(y for _, _, y in train)[(9*len(train)-1)//10]
+
+
 def high_values(train, actual, estimates):
     """Strictly above nearest-rank training P90. No test values set the cutoff."""
-    threshold = sorted(y for _, _, y in train)[(9*len(train)-1)//10]
+    threshold = training_p90(train)
     counts = {}
     for name, predicted in estimates.items():
         hits = sum(y > threshold and p > threshold for y, p in zip(actual, predicted))

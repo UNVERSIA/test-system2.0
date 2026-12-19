@@ -1,6 +1,7 @@
 """Direct, non-recursive outlet forecasts with time-ordered method screening."""
 from datetime import timedelta
 from math import ceil
+from .risk import risk_review
 from .events import evaluate_events
 from .backtest import features, predict, score, high_values
 
@@ -46,6 +47,7 @@ def assess(examples, cadence, horizon, future=None, *, details=True):
         metrics = {k:score(actual,v) for k,v in forecasts.items()}
         record = dict(train_count=len(train),train_end=train[-1][0],first_origin=first_origin,
                       test_start=test[0][0],test_end=test[-1][0],count=len(test),metrics=metrics)
+        record["risk"] = risk_review(train, test, cadence, step, details and b == n)
         if b < n:
             folds.append(record)
     errors = sorted(abs(p-y) for p,y in zip(forecasts[chosen],actual))

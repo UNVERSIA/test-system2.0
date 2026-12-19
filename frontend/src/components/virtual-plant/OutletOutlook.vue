@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RiskReview from './RiskReview.vue'
 import {fmt,names,type Outlook} from './outletReport'
 const verdict:Record<string,string>={early:'提前',late:'同步或滞后',already_high:'发出时已高',unknown:'起点未知',missed:'未触发'}
 defineProps<{data:Outlook;paper?:boolean}>()
@@ -58,6 +59,14 @@ const lead=(s:number)=>s%60?s+' 秒':s/60+' 分钟'
         </div>
       </div>
     </template>
+  </details>
+  <details v-if="!paper && data.items.some(h=>h.projection)">
+    <summary>高值概率实验 · 仅供回测</summary>
+    <p>随机森林估计目标时刻超过训练段 P90 的概率。虚线为实验分数线，圆点为实际高值，空隙表示断档。分数未校准，不能用于报警。</p>
+    <template v-for="h in data.items" :key="h.steps">
+      <RiskReview v-if="h.projection" :h="h" />
+    </template>
+    <p>Brier 分数衡量预测概率与实际结果之间的均方误差，越低越好。基线始终使用训练段高值占比。点选曲线或用方向键复核。</p>
   </details>
 </div>
 </template>

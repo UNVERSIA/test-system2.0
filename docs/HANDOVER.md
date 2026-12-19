@@ -87,3 +87,13 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 ## 事件复核交接
 
 前后端同版更新。打开历史批次并勾选比较 AI，展开逐次复核。核对 JSON 中 final.events 下 eligible 等于所选方法 early、late、already_high、missed 之和。缺测前后分开检查，报告仅印摘要。试点需另留连续未参与开发的现场时段，记录实际到数和提示送达时间、仪表维护及人工复核结果。无已验证提前能力，保持只读。
+
+## 分类森林实验交接
+
+后端 risk.py 和前端 RiskReview.vue 同版部署。历史批次展开高值概率实验，核对各提前量曲线、断档、实际高点、末段 JSON。仅在应用内显示交互图，离线报告仍保持原四页。请同时检查误触发次数和误报点数。下一轮先验证现场同步外生变量的覆盖、到达时间与工艺时滞，使用新的时间段验证，禁止依据当前末段调参后继续称其为独立检验。
+
+## 本机工作区和临时文件
+
+在项目根目录使用 python project.py check 检查项目、数据、Python 与 Node 临时目录、npm 与 pip 缓存所在卷。python project.py dev 启动开发服务。unit、backend、browser、build、station-check 分别运行前端单测、后端测试、浏览器测试、构建和单站联调。临时文件落在项目 work 下，已被 Git 忽略。开发入口需要已安装依赖，使用本机 Node 24 验证。frontend 内直接运行 npm 脚本也会加载 project-env.mjs，frontend/.npmrc 将 npm 缓存放在项目卷。
+
+只影响当前命令及其子进程。直接运行独立 Python、全局 npm 或其他应用仍可使用系统临时路径。显式指定的 WATER_DATA_DIR 优先，启动器不擅自迁移生产站点。运行中的机器应保留足够系统盘空间。交付物和临时文件不要放入对外提供下载的前端静态目录。

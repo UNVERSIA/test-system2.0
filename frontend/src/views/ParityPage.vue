@@ -195,14 +195,16 @@ watch(accountTechs, () => { if (path.value === "account" && data.hasData) void l
       <article class="panel"><h3>电耗敏感性：减排率变化</h3><TrendChart v-if="sensitivityPoints.length" :points="sensitivityPoints" :height="240" color="#e7b96b" /><p v-else class="empty-copy">分析后显示敏感性曲线。</p></article>
       <article class="panel"><h3>旧版假设 · 禁止直接执行</h3><div v-for="(item, index) in optimization?.adjustments || []" :key="index" class="recommendation"><strong>{{ item['单元'] }} · {{ item['问题'] }}</strong><p>{{ item['建议'] }}</p><small>预期减排：{{ item['预期减排'] }}</small></div><ul class="measure-list"><li v-for="item in optimization?.engineering_measures || []" :key="item">{{ item }}</li></ul><p v-if="!optimization" class="empty-copy">分析后显示原模块建议。</p></article>
     </div>
-    <div v-else-if="path === 'prediction'" class="parity-grid">
-      <article class="panel full-width"><h3>出口甲烷流率 · AI 回测</h3>
-        <p>从历史批次选择出口，比较随机森林与两种统计基线。目标单位为 kg CH₄/h。</p>
-        <button @click="$router.push('/data-ingestion#archive')">选择历史批次</button>
+    <div v-else-if="path === 'prediction'" class="parity-grid forecast-room">
+      <article class="outlet-entry">
+        <div class="molecule" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+        <span>CH₄　/　kg CH₄ · h⁻¹</span>
+        <h3>出口甲烷流率 · AI 回测</h3>
+        <p>核对采样覆盖，比较预测误差与高值事件。</p>
+        <button @click="$router.push('/data-ingestion#archive')">选择历史批次 <span aria-hidden="true">↗</span></button>
       </article>
-      <article class="panel full-width"><h3>总排放趋势预测 · kg CO₂e</h3><div class="action-row"><button @click="loadModel">加载预训练模型</button><button :disabled="busy" @click="trainModel">训练新模型</button><label>预测时长<select v-model.number="predictionMonths"><option :value="1">1 个月</option><option :value="3">3 个月</option><option :value="6">6 个月</option><option :value="12">12 个月</option></select></label><button :disabled="busy" @click="runPrediction">{{ busy ? '处理中…' : '进行预测' }}</button></div><p class="status-line">模型状态：{{ modelStatus }} <span v-if="predictionMode">（{{ predictionMode === 'legacy_model' ? '旧版模型流程' : '持平基线' }}）</span></p><div class="range-grid"><span>历史范围：{{ historyRange.start || '未预测' }} 至 {{ historyRange.end || '—' }}</span><span>预测范围：{{ predictionRange.start || '未预测' }} 至 {{ predictionRange.end || '—' }}</span></div></article>
-      <article v-if="prediction.length" class="panel"><h3>历史排放序列</h3><TrendChart :points="historicalPoints" :height="260" /></article><article v-if="prediction.length" class="panel"><h3>未来预测序列</h3><TrendChart :points="predictionPoints" :height="260" color="#e7b96b" /></article><article v-if="!prediction.length" class="panel full-width"><h3>历史与预测双序列趋势</h3><p class="empty-copy">选择预测时长并点击“进行预测”。</p></article>
-      <article class="panel full-width"><h3>预测结果表</h3><div v-if="prediction.length" class="table-scroll prediction-table"><table class="data-table"><thead><tr><th>日期</th><th>预测排放（kg CO₂e）</th><th>下限</th><th>上限</th></tr></thead><tbody><tr v-for="row in prediction" :key="String(row['日期'] || row.ds)"><td>{{ String(row['日期'] || row.ds || '').slice(0, 10) }}</td><td>{{ fmt(row.predicted_CO2eq || row.predicted_emission || row.value) }}</td><td>{{ row.lower_bound == null ? "—" : fmt(row.lower_bound) }}</td><td>{{ row.upper_bound == null ? "—" : fmt(row.upper_bound) }}</td></tr></tbody></table></div><p v-else class="empty-copy">暂无预测记录。</p></article>
+      <article class="panel monthly"><h3>总排放趋势预测 · kg CO₂e</h3><div class="action-row"><button @click="loadModel">加载预训练模型</button><button :disabled="busy" @click="trainModel">训练新模型</button><label>预测时长<select v-model.number="predictionMonths"><option :value="1">1 个月</option><option :value="3">3 个月</option><option :value="6">6 个月</option><option :value="12">12 个月</option></select></label><button :disabled="busy" @click="runPrediction">{{ busy ? '处理中…' : '进行预测' }}</button></div><p class="status-line">模型状态：{{ modelStatus }} <span v-if="predictionMode">（{{ predictionMode === 'legacy_model' ? '旧版模型流程' : '持平基线' }}）</span></p><div class="range-grid"><span>历史范围：{{ historyRange.start || '未预测' }} 至 {{ historyRange.end || '—' }}</span><span>预测范围：{{ predictionRange.start || '未预测' }} 至 {{ predictionRange.end || '—' }}</span></div></article>
+      <article v-if="prediction.length" class="panel"><h3>历史排放序列</h3><TrendChart :points="historicalPoints" :height="260" /></article><article v-if="prediction.length" class="panel"><h3>未来预测序列</h3><TrendChart :points="predictionPoints" :height="260" color="#e7b96b" /></article><article v-if="prediction.length" class="panel full-width"><h3>预测结果表</h3><div v-if="prediction.length" class="table-scroll prediction-table"><table class="data-table"><thead><tr><th>日期</th><th>预测排放（kg CO₂e）</th><th>下限</th><th>上限</th></tr></thead><tbody><tr v-for="row in prediction" :key="String(row['日期'] || row.ds)"><td>{{ String(row['日期'] || row.ds || '').slice(0, 10) }}</td><td>{{ fmt(row.predicted_CO2eq || row.predicted_emission || row.value) }}</td><td>{{ row.lower_bound == null ? "—" : fmt(row.lower_bound) }}</td><td>{{ row.upper_bound == null ? "—" : fmt(row.upper_bound) }}</td></tr></tbody></table></div><p v-else class="empty-copy">暂无预测记录。</p></article>
     </div>
     <div v-else-if="path === 'technology'" class="parity-grid">
       <article class="panel full-width"><h3>六种可选减排技术</h3><div class="tech-description-grid"><div v-for="tech in techOptions" :key="tech"><strong>{{ tech }}</strong><p>{{ techDescriptions[tech] }}</p></div></div></article>
@@ -218,3 +220,29 @@ watch(accountTechs, () => { if (path.value === "account" && data.hasData) void l
     <p class="status" aria-live="polite">{{ status }}</p>
   </section>
 </template>
+
+<style scoped>
+.forecast-room.parity-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;padding:16px;border-radius:30px;background:#f5f4ef}
+.forecast-room .panel,.outlet-entry{border:0;border-radius:22px;box-shadow:none;padding:26px;min-width:0}
+.outlet-entry{position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(125deg,#fafaf6 5%,#dce6dd 55%,#b1c9ba);color:#1e2a2c;display:flex;flex-direction:column;align-items:start;justify-content:center;min-height:305px}
+.outlet-entry>span{font:600 12px system-ui;letter-spacing:.08em;background:#ffffffa6;border-radius:22px;padding:7px 14px}
+.forecast-room .outlet-entry h3{font-size:clamp(21px,1.8vw,32px);margin:23px 0 10px;color:inherit}
+.forecast-room .outlet-entry p{max-width:61%;font-size:14px;line-height:1.8;margin:0 0 32px;color:inherit}
+.forecast-room .outlet-entry button,.forecast-room .monthly button{background:#232630;color:white;border:0;border-radius:30px;padding:12px 18px;cursor:pointer}
+.outlet-entry button span{margin-left:18px;color:#ffe178}
+.forecast-room button:not(:disabled):hover{background:#425b52}
+.forecast-room .monthly{background:white;color:#20232c;display:flex;flex-direction:column;justify-content:center;gap:16px}
+.forecast-room .monthly h3,.forecast-room .monthly label,.forecast-room .monthly p,.monthly .range-grid span{color:#272a31}
+.forecast-room .monthly .action-row{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:10px}
+.monthly .action-row button:nth-child(-n+2),.monthly .range-grid span,.monthly .action-row select{background:#f3f4f1;color:#232630;border:none;border-radius:14px}
+.monthly .action-row button:last-child{background:#ffdf74;color:#212328}
+.molecule{position:absolute;z-index:-1;width:42%;aspect-ratio:1;right:-3%;bottom:6%;transform:rotate(-14deg);filter:drop-shadow(10px 25px 15px #30473442)}
+.molecule b,.molecule i{position:absolute;width:32%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 27% 20%,white 2%,#f8f8f0 18%,#b9c5c2 59%,#86948e 75%,#eff7f5 91%);box-shadow:inset -3px -5px 8px #fff8}
+.molecule b{width:55%;top:22%;left:21%;background:radial-gradient(circle at 29% 19%,#97b3a0,#36504d 25%,#162628 59%,#465956 78%,#a7c1ba)}
+.molecule i:first-child{left:27%;top:0}
+.molecule i:nth-child(2){right:0;top:35%;width:36%}
+.molecule i:nth-child(3){left:1%;top:47%;z-index:1;width:37%}
+.molecule i:nth-child(4){left:48%;top:65%;z-index:1;width:29%}
+@media(max-width:1100px){.forecast-room.parity-grid{grid-template-columns:1fr}.molecule{max-width:235px}}
+@media(max-width:580px){.forecast-room.parity-grid{padding:6px}.forecast-room .panel,.outlet-entry{padding:16px}.molecule{bottom:3%;width:38%}}
+</style>
