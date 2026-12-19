@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import Query, APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.simulation.schemas import ActionResponse, PlantState
@@ -129,6 +129,13 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
     @router.get("/replay/state", response_model=PlantState)
     def replay_state():
         return _call(plant.current_state)
+
+    @router.get("/replay/points/{sensor_id}")
+    def point_history(sensor_id: str, session_id: str, limit: int = Query(120, ge=1, le=500)):
+        engine = plant.replay_engine
+        if engine is None:
+            raise HTTPException(422, "请先打开上传回放")
+        return _call(lambda: engine.point_history(session_id, sensor_id, limit))
 
     @router.post("/replay/gas-rate")
     def outlet_rate(payload: GasRequest):

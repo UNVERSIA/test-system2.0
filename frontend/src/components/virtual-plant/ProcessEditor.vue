@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reading, isHeld } from "./reading";
 import { computed, onMounted, ref, watch } from "vue";
 import { useVirtualPlantStore } from "../../stores/virtualPlant";
 
@@ -114,8 +115,13 @@ function renameZone() { if (selectedZone.value) { selectedZone.value.name = zone
 function pipePath(pipe: EditorPipe) { const source = nodes.value.find(node => node.id === pipe.source); const target = nodes.value.find(node => node.id === pipe.target); if (!source || !target) return ""; return `M ${source.x} ${source.y} L ${target.x} ${target.y}`; }
 function pipeLabelPosition(pipe: EditorPipe) { const source = nodes.value.find(node => node.id === pipe.source); const target = nodes.value.find(node => node.id === pipe.target); return source && target ? { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 - 7 } : { x: 0, y: 0 }; }
 function pipeColor(medium: string) { return medium === "水流" ? "#46a9cf" : medium === "污泥" ? "#aa8257" : medium === "臭气" ? "#9b83b2" : "#63d0bd"; }
+watch(() => store.focusRequest, count => {
+  if (!count) return;
+  selectedPipeId.value = ""; selectedZoneId.value = "";
+  selectedNodeId.value = store.selectedUnitId;
+});
 watch(selectedUnit, unit => {
-  if (!unit) return;
+  if (!unit || isUploaded.value) return;
   const values = unit.process_values || {};
   form.value = { status: unit.status === "stopped" ? "stopped" : "running", flow_m3_d: unit.outflow_m3_d ?? 0, energy_kwh: Number(values.energy_kwh || 0), TN_in: Number(values.TN_in || 0), TN_out: Number(values.TN_out || 0), COD_in: Number(values.COD_in || 0), COD_out: Number(values.COD_out || 0), PAC: Number(values.PAC || 0), PAM: Number(values.PAM || 0), description: String(values.description || ""), notes: String(values.notes || "") };
 }, { immediate: true });
@@ -148,13 +154,26 @@ watch(() => store.config, config => { if (config && !loaded.value) loadLayout();
           <defs><marker id="editor-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#68bfb6" /></marker></defs>
           <g v-for="zone in zones" :key="zone.id" @click="selectedZoneId = zone.id; selectedNodeId = ''; selectedPipeId = ''"><rect :x="zone.x" :y="zone.y" :width="zone.width" :height="zone.height" rx="12" :fill="zone.color" fill-opacity=".2" :stroke="zone.color" :stroke-width="selectedZoneId === zone.id ? 3 : 1.5" stroke-dasharray="7 5" /><text :x="zone.x + 12" :y="zone.y + 21" class="zone-label" :fill="zone.color">{{ zone.name }}</text></g>
           <g v-for="pipe in pipes" :key="pipe.id" class="editor-pipe" @click="selectedPipeId = pipe.id; selectedNodeId = ''; selectedZoneId = ''"><path :d="pipePath(pipe)" fill="none" :stroke="selectedPipeId === pipe.id ? '#f3cf73' : pipeColor(pipe.medium)" :stroke-width="selectedPipeId === pipe.id ? 5 : 3" marker-end="url(#editor-arrow)" /><text v-if="pipe.label" :x="pipeLabelPosition(pipe).x" :y="pipeLabelPosition(pipe).y" class="pipe-label">{{ pipe.label }} · {{ pipe.medium }}</text></g>
-          <g v-for="node in nodes" :key="node.id" class="editor-node" :class="{ selected: selectedNodeId === node.id }" :style="nodeStyle(node)" @click="selectNode(node.id)"><rect :x="node.x - 74" :y="node.y - 30" width="148" height="60" rx="7" /><circle :cx="node.x - 57" :cy="node.y - 12" r="5" :fill="selectedUnit?.unit_id === node.id && selectedUnit?.status === 'stopped' ? '#db727a' : nodePalette(node).accent" /><text :x="node.x" :y="node.y - 2" text-anchor="middle" class="node-name">{{ node.name }}</text><text :x="node.x" :y="node.y + 17" text-anchor="middle" class="node-type" :fill="nodePalette(node).accent">{{ node.type }}</text></g>
+          <g v-for="node in nodes" :key="node.id" class="editor-node" :data-unit="node.id" :class="{ selected: selectedNodeId === node.id }" :style="nodeStyle(node)" @click="selectNode(node.id)"><rect :x="node.x - 74" :y="node.y - 30" width="148" height="60" rx="7" /><circle :cx="node.x - 57" :cy="node.y - 12" r="5" :fill="selectedUnit?.unit_id === node.id && selectedUnit?.status === 'stopped' ? '#db727a' : nodePalette(node).accent" /><text :x="node.x" :y="node.y - 2" text-anchor="middle" class="node-name">{{ node.name }}</text><text :x="node.x" :y="node.y + 17" text-anchor="middle" class="node-type" :fill="nodePalette(node).accent">{{ node.type }}</text></g>
         </svg>
         <p v-if="!nodes.length" class="editor-empty">画布已清空。点击“恢复原始流程”继续编辑。</p>
       </div>
       <aside class="editor-properties">
         <h3>工艺单元参数</h3><label>选择工艺单元<select :value="selectedNodeId" @change="selectNode(($event.target as HTMLSelectElement).value)"><option value="">自定义组件或无选择</option><option v-for="unit in store.state?.units || []" :key="unit.unit_id" :value="unit.unit_id">{{ unit.name }}</option></select></label>
-        <template v-if="selectedUnit"><div class="unit-readout"><span>示范排放（CO₂当量） <b>{{ selectedUnit.process_values?.emission_kg_co2eq || 0 }} kg CO₂e</b></span><span>数据质量 <b>{{ selectedUnit.data_quality_status }}</b></span></div><label>启用单元<select v-model="form.status" :disabled="isUploaded"><option value="running">启用</option><option value="stopped">停用</option></select></label><div class="editor-form-grid"><label>处理水量（m³/d）<input v-model.number="form.flow_m3_d" type="number" min="0" :disabled="isUploaded" /></label><label>能耗（kWh）<input v-model.number="form.energy_kwh" type="number" min="0" :disabled="isUploaded" /></label><template v-if="isBio"><label>TN 进水<input v-model.number="form.TN_in" type="number" :disabled="isUploaded" /></label><label>TN 出水<input v-model.number="form.TN_out" type="number" :disabled="isUploaded" /></label><label>COD 进水<input v-model.number="form.COD_in" type="number" :disabled="isUploaded" /></label><label>COD 出水<input v-model.number="form.COD_out" type="number" :disabled="isUploaded" /></label></template><label v-if="isDF">PAC<input v-model.number="form.PAC" type="number" :disabled="isUploaded" /></label><label v-if="isSludge">PAM<input v-model.number="form.PAM" type="number" :disabled="isUploaded" /></label></div><label>详情描述<textarea v-model="form.description" rows="3" :disabled="isUploaded" /></label><label>运行笔记<textarea v-model="form.notes" rows="3" :disabled="isUploaded" /></label><p class="unit-description">{{ selectedConfig?.parameter_source }}</p><button class="primary" :disabled="isUploaded || busy" @click="saveUnit">保存工艺单元参数</button><p v-if="isUploaded" class="readonly-note">UPLOADED 为只读回放，不能写入工艺参数。</p></template><div v-else class="editor-selection-help">选择画布中的原始工艺单元，可编辑启停、水量、能耗、水质、说明和运行笔记。自定义新增组件仅用于画布演示。</div>
+        <button v-if="selectedUnit" class="primary" @click="store.locate(selectedUnit.unit_id,store.selectedSensorId); $router.push('/3d')">在三维水厂定位</button>
+        <div v-if="selectedUnit && isUploaded" class="recorded-points">
+          <h4>{{ store.state?.replay?.site }} · 只读采样</h4>
+          <small v-if="store.state?.timestamp">{{ new Date(store.state.timestamp).toLocaleString("zh-CN") }}</small>
+          <p v-if="!selectedUnit.sensors.length">本批次无测点</p>
+          <button v-for="s in selectedUnit.sensors" :key="s.id" :aria-pressed="store.selectedSensorId === s.id"
+            @click="store.selectSensor(selectedUnit.unit_id, s.id)">
+            <strong>{{ s.name }}</strong>
+            <span>{{ s.value ?? "缺测" }} {{ s.unit }} · {{ isHeld(s.sampled_at, store.state?.timestamp) ? '沿用 · ' : '' }}{{ s.quality_code }}</span>
+            <small v-if="s.sampled_at">{{ new Date(s.sampled_at).toLocaleString('zh-CN') }} · 第 {{ s.source_row }} 行</small>
+          </button>
+          <p>回放仅读取上传数据。示范排放与运行参数编辑已关闭。</p>
+        </div>
+        <template v-else-if="selectedUnit"><div class="unit-readout"><span>示范排放（CO₂当量） <b>{{ selectedUnit.process_values?.emission_kg_co2eq || 0 }} kg CO₂e</b></span><span>数据质量 <b>{{ selectedUnit.data_quality_status }}</b></span></div><label>启用单元<select v-model="form.status" :disabled="isUploaded"><option value="running">启用</option><option value="stopped">停用</option></select></label><div class="editor-form-grid"><label>处理水量（m³/d）<input v-model.number="form.flow_m3_d" type="number" min="0" :disabled="isUploaded" /></label><label>能耗（kWh）<input v-model.number="form.energy_kwh" type="number" min="0" :disabled="isUploaded" /></label><template v-if="isBio"><label>TN 进水<input v-model.number="form.TN_in" type="number" :disabled="isUploaded" /></label><label>TN 出水<input v-model.number="form.TN_out" type="number" :disabled="isUploaded" /></label><label>COD 进水<input v-model.number="form.COD_in" type="number" :disabled="isUploaded" /></label><label>COD 出水<input v-model.number="form.COD_out" type="number" :disabled="isUploaded" /></label></template><label v-if="isDF">PAC<input v-model.number="form.PAC" type="number" :disabled="isUploaded" /></label><label v-if="isSludge">PAM<input v-model.number="form.PAM" type="number" :disabled="isUploaded" /></label></div><label>详情描述<textarea v-model="form.description" rows="3" :disabled="isUploaded" /></label><label>运行笔记<textarea v-model="form.notes" rows="3" :disabled="isUploaded" /></label><p class="unit-description">{{ selectedConfig?.parameter_source }}</p><button class="primary" :disabled="isUploaded || busy" @click="saveUnit">保存工艺单元参数</button><p v-if="isUploaded" class="readonly-note">UPLOADED 为只读回放，不能写入工艺参数。</p></template><div v-else class="editor-selection-help">选择画布中的原始工艺单元，可编辑启停、水量、能耗、水质、说明和运行笔记。自定义新增组件仅用于画布演示。</div>
       </aside>
     </div>
     <p class="editor-status" aria-live="polite">{{ status }}</p>

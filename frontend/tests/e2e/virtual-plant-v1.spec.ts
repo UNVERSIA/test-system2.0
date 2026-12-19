@@ -99,6 +99,13 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
     expect(errors).toEqual([])
-    await page.screenshot({ path: path.resolve('../docs/virtual_plant_v1/screenshots', `virtual-plant-${viewport.width}.png`) })
+    await expect(page.locator('.vp-unit-label')).toHaveCount(16)
+    const overlaps = await page.locator('.vp-unit-label').evaluateAll(labels => {
+      const boxes = labels.map(label => label.getBoundingClientRect())
+      return boxes.some((a,i) => boxes.slice(i+1).some(b =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top))
+    })
+    expect(overlaps).toBe(false)
+    await page.screenshot({ path: path.resolve('test-results/virtual-plant', `virtual-plant-${viewport.width}.png`) })
   })
 }

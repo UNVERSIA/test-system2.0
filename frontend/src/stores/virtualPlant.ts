@@ -208,6 +208,15 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
   const selectedUnitId = ref("coarse_screen");
   const selectedEquipmentId = ref("");
   const selectedSensorId = ref("");
+  const focusRequest = ref(0);
+  function locate(unitId: string, sensorId = "") {
+    if (!state.value?.units.some(unit => unit.unit_id === unitId)) return;
+    if (sensorId) selectSensor(unitId, sensorId);
+    else void selectUnit(unitId);
+    autoCruise.value = false;
+    showLabels.value = true;
+    focusRequest.value++;
+  }
   const loading = ref(false);
   const actionPending = ref(false);
   const error = ref("");
@@ -267,7 +276,7 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
         ]);
         const loadedConfig = cfg.data as PlantConfig;
         config.value = loadedConfig;
-        state.value = current.data;
+        applyState(current.data);
         scenarios.value = scenarioList.data;
         formulas.value = formulaList.data;
         if (
@@ -289,6 +298,13 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     }
   }
   function applyState(next: PlantState) {
+    if (next.data_mode !== state.value?.data_mode ||
+        next.replay?.session_id !== state.value?.replay?.session_id) {
+      selectedSensorId.value = "";
+      selectedEquipmentId.value = "";
+      focusRequest.value = 0;
+      history.value = [];
+    }
     state.value = next;
   }
   async function refreshState() {
@@ -301,11 +317,14 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
   }
   async function refreshHistory() {
     if (!selectedUnitId.value) return;
-    history.value = (
-      await api.get(`/virtual-plant/history/${selectedUnitId.value}`, {
+    const unit = selectedUnitId.value;
+    const frame = state.value;
+    const result = (
+      await api.get(`/virtual-plant/history/${unit}`, {
         params: { limit: 180 },
       })
     ).data;
+    if (unit === selectedUnitId.value && frame === state.value) history.value = result;
   }
   async function act(path: string, payload?: unknown) {
     if (actionPending.value) return;
@@ -381,18 +400,21 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     }
   }
   async function selectUnit(unitId: string) {
+    if (selectedUnitId.value !== unitId) history.value = [];
     selectedUnitId.value = unitId;
     selectedEquipmentId.value = "";
     selectedSensorId.value = "";
     await refreshHistory();
   }
   function selectEquipment(unitId: string, equipmentId: string) {
+    if (selectedUnitId.value !== unitId) history.value = [];
     selectedUnitId.value = unitId;
     selectedEquipmentId.value = equipmentId;
     selectedSensorId.value = "";
     void refreshHistory();
   }
   function selectSensor(unitId: string, sensorId: string) {
+    if (selectedUnitId.value !== unitId) history.value = [];
     selectedUnitId.value = unitId;
     selectedSensorId.value = sensorId;
     selectedEquipmentId.value = "";
@@ -419,6 +441,8 @@ export const useVirtualPlantStore = defineStore("virtualPlant", () => {
     selectedUnitId,
     selectedEquipmentId,
     selectedSensorId,
+    focusRequest,
+    locate,
     selectedUnit,
     selectedConfig,
     selectedEquipment,

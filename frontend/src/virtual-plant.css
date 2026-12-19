@@ -1267,3 +1267,34 @@ select:focus-visible {
 .vp-modal header { border-bottom-color: #c8d9dd; }
 
 .vp-unit-label .vp-reading { display:block; font-size:11px; font-variant-numeric:tabular-nums; margin-top:2px; }
+.vp-page-tools { flex-wrap:wrap; }
+.selected-point,.recorded-points button { display:grid; gap:5px; margin:8px 0; border:1px solid #9fcac8; border-radius:7px; padding:10px; background:#f1faf9; color:#204a53; font-size:12px; overflow-wrap:anywhere; }
+.recorded-points button { width:100%; text-align:left; height:auto; white-space:normal; }
+.recorded-points button[aria-pressed=true] { background:#d9f5ee; box-shadow:inset 4px 0 #00776e; }
+.selected-point button,.vp-alarm-log button { padding:5px 8px; border:1px solid #8fb7bd; background:white; color:#15515a; border-radius:5px; }
+.vp-unit-label.selected { z-index:6; }
+
+.vp-replay-notice, .vp-quality-grid > div, .vp-quality-grid > div.availability-no_sensor,
+.vp-quality-grid > div.availability-no_record { background:#f1f7f8; color:#284c58; border-color:#bdd5dc; }
+.vp-replay-notice p, .trend-head, .trend-head strong, .trend-legend, .vp-quality-grid > div.availability-no_sensor b,
+.vp-quality-grid > div.availability-no_record b {color:#41626e}
+.vp-replay-notice button {background:#096a66;color:white}
+.vp-page-tools button {color:#164455;background:#fff;border-color:#b8ced6}
+.vp-page-tools button:is(:hover,:focus-visible) {color:#075751;background:#ddf3ef}
+.vp-unit-label.selected {background:#075d5d;color:#fff;border-color:#9aeada;box-shadow:0 0 0 2px #e2f5f7}
+.vp-unit-label.selected:after {border-color:#075d5d}
+.vp-stage .vp-kpis strong {font-size:clamp(12px,1.05vw,18px)}
+.vp-plant-page .vp-sensor-row {overflow-wrap:anywhere}
+
+.vp-unit-label:after {display:none}
+.vp-leaders {position:absolute;inset:0;pointer-events:none;z-index:2;opacity:.8}
+.vp-bottom-panel > nav button.active {color:#0c635d}
+.vp-detail-panel .vp-plant-summary {background:#f0f7f7;border-color:#b7d1d6}
+.vp-detail-panel .vp-plant-summary :is(b,span) {color:#24535e}
+.vp-detail-panel .vp-process-fields :is(input,select),.vp-control-panel select {color:#1f4556;background:#fff;border:1px solid #a8c2ca;border-radius:5px;max-width:100%}
+.vp-detail-panel .vp-process-fields label, .vp-control-panel .vp-replay-timeline time {color:#395b69}
+.vp-plant-summary .vp-risk-counts {border-color:#b7d1d6}
+.vp-scene-host .vp-unit-label.risk-unknown {background:#f1f6f8;color:#254656}
+.vp-scene-host .vp-unit-label.selected {background:#075d5d;color:white}
+.vp-detail-panel .vp-plant-summary > div {font-size:11px}
+.vp-replay-timeline span,.vp-replay-timeline small {color:#476574}

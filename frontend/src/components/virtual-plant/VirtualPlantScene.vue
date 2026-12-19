@@ -43,6 +43,8 @@ const labels = ref<
     name: string;
     x: number;
     y: number;
+    anchorX?: number;
+    anchorY?: number;
     visible: boolean;
     risk: string;
   }[]
@@ -105,43 +107,63 @@ function addBox(
   group.add(mesh);
   return mesh;
 }
+// Repeated architectural details share one draw call per unit.
+type Part = [number, number, number, number, number, number, string];
+function addDetails(group: THREE.Group, id: string, parts: Part[]) {
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material("#ffffff", 0.18), parts.length);
+  parts.forEach(([w,h,d,x,y,z,color], i) => {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(w,h,d).setPosition(x,y,z));
+    mesh.setColorAt(i, new THREE.Color(color));
+  });
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(tagged(mesh,id));
+}
 function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
   const [sx, sy, sz] = unit.visual_layout.size;
   const wall = material(unit.visual_layout.color);
-  const base = tagged(
-    new THREE.Mesh(
-      circular
-        ? new THREE.CylinderGeometry(sx * 0.48, sx * 0.48, sy, 36)
-        : new THREE.BoxGeometry(sx, sy, sz),
-      wall,
-    ),
-    unit.id,
-  ) as THREE.Mesh;
-  base.position.y = sy / 2;
-  base.castShadow = true;
+  const radius = Math.min(sx, sz) * 0.48;
+  const base = new THREE.Mesh(circular
+    ? new THREE.CylinderGeometry(radius,radius,0.12,48)
+    : new THREE.BoxGeometry(sx,0.12,sz), wall);
+  base.position.y = 0.06;
   base.receiveShadow = true;
-  group.add(base);
-  const inner = tagged(
-    new THREE.Mesh(
-      circular
-        ? new THREE.CylinderGeometry(sx * 0.4, sx * 0.4, 0.13, 36)
-        : new THREE.BoxGeometry(sx * 0.84, 0.12, sz * 0.78),
-      new THREE.MeshStandardMaterial({
-        color: 0x2b8ca8,
-        transparent: true,
-        opacity: 0.72,
-        roughness: 0.2,
-        metalness: 0.15,
-      }),
-    ),
-    unit.id,
-  );
-  inner.position.y = sy + 0.05;
-  group.add(inner);
-  waterSurfaces.set(unit.id, inner as THREE.Mesh);
-  waterMaterials.push(
-    (inner as THREE.Mesh).material as THREE.MeshStandardMaterial,
-  );
+  group.add(tagged(base,unit.id));
+  if (circular) {
+    const ring = new THREE.Shape();
+    ring.absarc(0,0,radius,0,Math.PI*2,false);
+    const hole = new THREE.Path();
+    hole.absarc(0,0,radius-0.16,0,Math.PI*2,true);
+    ring.holes.push(hole);
+    const shell = new THREE.Mesh(new THREE.ExtrudeGeometry(ring,{depth:sy,bevelEnabled:false}),wall);
+    shell.rotation.x = -Math.PI/2;
+    group.add(tagged(shell,unit.id));
+  } else {
+    const parts: Part[] = [];
+    for (const side of [-1,1]) {
+      const x = side*(sx/2-0.09), z = side*(sz/2-0.09);
+      parts.push([sx,sy,0.18,0,sy/2,z,unit.visual_layout.color],
+        [0.18,sy,sz-0.36,x,sy/2,0,unit.visual_layout.color],
+        [sx+0.08,0.1,0.26,0,sy,z,"#a6b7bb"],
+        [0.26,0.1,sz,x,sy,0,"#a6b7bb"]);
+      for (const y of [sy+0.28,sy+0.52]) {
+        parts.push([sx,0.035,0.035,0,y,z,"#db9a31"],[0.035,0.035,sz,x,y,0,"#db9a31"]);
+      }
+      for (let i=0;i<=6;i++) parts.push([0.04,0.5,0.04,(sx-0.18)*(i/6-0.5),sy+0.26,z,"#62747c"]);
+      for (let i=1;i<4;i++) parts.push([0.04,0.5,0.04,x,sy+0.26,(sz-0.18)*(i/4-0.5),"#62747c"]);
+    }
+    parts.push([0.58,0.1,sz,0,sy+0.06,0,"#73878e"]);
+    if (unit.id === "mbr_tank") {
+      for (let i=0;i<8;i++) parts.push([0.14,sy*0.8,sz*0.58,(i-3.5)*sx/10,sy*0.5,0,"#a2c3cc"]);
+    }
+    addDetails(group,unit.id,parts);
+  }
+  const surface = new THREE.Mesh(circular
+    ? new THREE.CylinderGeometry(radius-0.16,radius-0.16,0.04,48)
+    : new THREE.BoxGeometry(sx-0.36,0.04,sz-0.36),
+    new THREE.MeshStandardMaterial({color:0x168da9,transparent:true,opacity:0.78,roughness:0.23,metalness:0.1}));
+  group.add(tagged(surface,unit.id));
+  waterSurfaces.set(unit.id,surface);
+  waterMaterials.push(surface.material);
   return base;
 }
 function createChannel(group: THREE.Group, unit: UnitConfig) {
@@ -206,20 +228,28 @@ function createBuilding(
     unit.visual_layout.color,
     unit.id,
   );
-  const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(Math.max(sx, sz) * 0.72, 1, 4),
-    material("#3b4d5e", 0.45),
-  );
-  roof.position.y = sy + 0.5;
-  roof.rotation.y = Math.PI / 4;
-  group.add(roof);
-  const door = addBox(
-    group,
-    [sx * 0.22, sy * 0.48, 0.12],
-    [0, sy * 0.24, sz / 2 + 0.06],
-    "#172631",
-    unit.id,
-  );
+  const parts: Part[] = [
+    [sx+0.22,0.16,sz+0.22,0,sy+0.08,0,"#425d6c"],
+    [sx-0.16,0.07,sz-0.16,0,sy+0.18,0,"#afbec5"],
+    [sx+0.05,0.18,sz+0.05,0,sy*0.86,0,"#077a83"],
+    [sx+0.08,0.24,sz+0.08,0,0.14,0,"#425d6c"],
+    [sx*0.31,sy*0.55,0.09,0,sy*0.275,sz/2+0.05,"#384c59"],
+    [sx*0.42,0.06,0.48,0,sy*0.56,sz/2+0.17,"#b4c7cc"],
+  ];
+  for(let i=1;i<9;i++) parts.push([sx*0.29,0.025,0.04,0,sy*i*0.058,sz/2+0.11,"#a5b7bf"]);
+  for(const sign of [-1,1]) {
+    for (let i=0;i<4;i++) {
+      const z=(i-1.5)*sz*0.225;
+      parts.push([0.08,sy*0.27,sz*0.18,sign*(sx/2+0.02),sy*0.58,z,"#213d51"],
+        [0.1,sy*0.19,sz*0.16,sign*(sx/2+0.03),sy*0.58,z,"#5fa0b2"]);
+    }
+    parts.push([0.1,sy,0.1,sign*(sx/2-0.08),sy/2,sz/2+0.03,"#b3c8ce"]);
+    if (!equipmentHall) parts.push([sx*0.19,0.52,0.08,sign*sx*0.32,sy*0.65,sz/2+0.01,"#21475a"]);
+    const x=sign*sx*0.29;
+    parts.push([0.82,0.48,0.84,x,sy+0.45,-sz*0.31,"#556e7c"]);
+    for(let i=0;i<6;i++) parts.push([0.72,0.04,0.055,x,sy+0.71,-sz*0.31+(i-2.5)*0.12,"#b6c7cc"]);
+  }
+  addDetails(group,unit.id,parts);
   if (equipmentHall) {
     for (let x = -sx * 0.25; x <= sx * 0.25; x += sx * 0.25) {
       const fan = tagged(
@@ -277,7 +307,9 @@ function createEquipment(group: THREE.Group, unit: UnitConfig) {
   });
 }
 function createSensors(group: THREE.Group, unit: UnitConfig) {
-  unit.sensors.forEach((sensor, index) => {
+  const points = store.state?.units.find(item => item.unit_id === unit.id)?.sensors || [];
+  const columns = Math.max(1, Math.ceil(Math.sqrt(points.length)));
+  points.forEach((sensor, index) => {
     const beacon = tagged(
       new THREE.Mesh(
         new THREE.SphereGeometry(0.13, 14, 14),
@@ -292,9 +324,9 @@ function createSensors(group: THREE.Group, unit: UnitConfig) {
       sensor.id,
     ) as THREE.Mesh;
     beacon.position.set(
-      unit.visual_layout.size[0] * 0.34 - index * 0.28,
-      unit.visual_layout.size[1] + 0.35,
-      unit.visual_layout.size[2] * 0.34,
+      unit.visual_layout.size[0] * ((index % columns + 0.5) / columns - 0.5) * 0.72,
+      unit.visual_layout.size[1] + 0.88,
+      unit.visual_layout.size[2] * (Math.floor(index / columns) / columns - 0.24) * 0.65,
     );
     group.add(beacon);
     sensorMeshes.set(sensor.id, beacon);
@@ -388,6 +420,7 @@ function buildConnection(connection: ConnectionConfig) {
       new THREE.MeshBasicMaterial({ color: colors[connection.medium] }),
     );
     marker.userData = {
+      source: connection.source_unit_id,
       curve: curveFor(connection),
       offset: i / 3,
       medium: connection.medium,
@@ -446,6 +479,18 @@ function updateVisualState() {
   const state = store.state;
   if (!state) return;
   state.units.forEach((unit) => {
+    for (const sensor of unit.sensors) {
+      const marker = sensorMeshes.get(sensor.id);
+      if (!marker) continue;
+      const selected = store.selectedSensorId === sensor.id;
+      const invalid = ["FAULT", "BAD", "INVALID"].includes(sensor.quality_code?.trim().toUpperCase() || "");
+      const color = selected ? 0xffb333 : invalid ? 0xd9475d : sensor.value == null ? 0x748693 : 0x068e91;
+      marker.scale.setScalar(selected ? 1.75 : 0.82);
+      const material = marker.material as THREE.MeshStandardMaterial;
+      material.color.setHex(color);
+      material.emissive.setHex(color);
+      material.emissiveIntensity = selected ? 0.85 : 0.28;
+    }
     const body = unitBodies.get(unit.unit_id);
     const group = unitGroups.get(unit.unit_id);
     if (body) {
@@ -459,17 +504,18 @@ function updateVisualState() {
             ? 0.06
             : 0.22;
     }
-    if (group) group.userData.hasAlarm = unit.alarms.length > 0;
+    if (group) group.userData.hasAlarm = unit.alarms.length > 0 ||
+      state.alarms.some(alarm => alarm.unit_id === unit.unit_id);
     const water = waterSurfaces.get(unit.unit_id);
     const cfg = store.config?.units.find((item) => item.id === unit.unit_id);
     if (water && cfg) {
       water.visible = unit.level_pct !== null && unit.level_pct !== undefined;
       if (water.visible) {
         const base =
-          cfg.visual_layout.structure === "channel"
-            ? 0.38
-            : cfg.visual_layout.size[1];
-        water.position.y = base * Math.max(0.28, unit.level_pct! / 100);
+          ["channel","outlet"].includes(cfg.visual_layout.structure) ? 0.3 : 0.15;
+        const top = base === 0.3 ? 0.85 : cfg.visual_layout.size[1] - 0.04;
+        water.visible = unit.level_pct! > 0;
+        water.position.y = base + (top-base) * Math.min(1, Math.max(0, unit.level_pct! / 100));
       }
     }
   });
@@ -479,6 +525,7 @@ function updateVisualState() {
       const mesh = equipmentMeshes.get(item.id);
       if (mesh) {
         const mat = mesh.material as THREE.MeshStandardMaterial;
+        mesh.userData.operating = item.status === "on";
         mat.color.set(
           item.status === "on"
             ? 0x56d0a8
@@ -494,29 +541,60 @@ function updateVisualState() {
     .flatMap((unit) => unit.equipment)
     .find((item) => item.id === "blower_main");
   if (bubblePoints) bubblePoints.visible = blower?.status === "on";
-  pipeObjects.forEach((item) => (item.visible = store.showPipelines));
+  pipeObjects.forEach(item => {
+    const source = state.units.find(unit => unit.unit_id === item.userData.source);
+    const observedFlow = source?.outflow_m3_d;
+    const observable = item.userData.medium === "water" && observedFlow != null && observedFlow > 0;
+    item.visible = store.showPipelines && (!item.userData.curve || state.data_mode === "DEMO" || observable);
+  });
 }
 function updateLabels() {
   if (!host.value || !store.config) return;
   const width = host.value.clientWidth,
     height = host.value.clientHeight;
   const byId = new Map(store.state?.units.map((unit) => [unit.unit_id, unit]));
-  labels.value = labels.value.map((label) => {
+  const projected = labels.value.map((label) => {
     const group = unitGroups.get(label.id);
     if (!group) return label;
     const v = group.position.clone();
-    v.y =
-      store.config!.units.find((unit) => unit.id === label.id)!.visual_layout
-        .size[1] + 1;
+    v.y = store.config!.units.find(unit => unit.id === label.id)!.visual_layout.size[1]
+      + (label.id === store.selectedUnitId && store.selectedSensorId ? 1.65 : 1.08);
     v.project(camera);
     return {
       ...label,
       x: (v.x * 0.5 + 0.5) * width,
       y: (-0.5 * v.y + 0.5) * height,
-      visible: store.showLabels && v.z < 1,
+      visible: store.showLabels && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
       risk: byId.get(label.id)?.methane_risk || "normal",
     };
   });
+  const h = readings.value.size ? 23 : 14;
+  const reserved = [{ x:82, y:56, half:82, h:56 }, { x:width-136, y:height-18, half:136, h:18 }];
+  // Keep the selected unit nearest its projection, then clear nearby labels.
+  for (const label of [...projected].sort((a,b) =>
+      Number(b.id === store.selectedUnitId) - Number(a.id === store.selectedUnitId))) {
+    if (!label.visible) continue;
+    label.anchorX = label.x;
+    label.anchorY = label.y + 10;
+    const half = Math.max(15 + label.name.length * 5.5, (readings.value.get(label.id)?.length || 0) * 4 + 14);
+    let placed = false;
+    for (let ring=0; ring<=10 && !placed; ring++) {
+      const steps = Math.max(1,ring*8);
+      for (let i=0; i<steps; i++) {
+        const angle = i / steps * Math.PI * 2;
+        const x = Math.round(label.anchorX + Math.sin(angle)*ring*18);
+        const y = Math.round(label.anchorY - 10 - h - Math.cos(angle)*ring*16);
+        if (x < half || x+half > width || y < h || y+h > height) continue;
+        if (reserved.some(box => Math.abs(box.x-x)<box.half+half && Math.abs(box.y-y)<box.h+h)) continue;
+        reserved.push({x,y,half,h});
+        label.x = x;
+        label.y = y+h;
+        placed = true;
+        break;
+      }
+    }
+  }
+  labels.value = projected;
 }
 function resize() {
   if (!host.value) return;
@@ -526,8 +604,13 @@ function resize() {
   camera.updateProjectionMatrix();
   renderer.setSize(width, height, false);
 }
+let pointerStart: {x:number;y:number} | null = null;
+function beginPick(event: PointerEvent) {
+  pointerStart = event.button === 0 ? {x:event.clientX, y:event.clientY} : null;
+}
 function pick(event: PointerEvent) {
-  if (!canvas.value) return;
+  if (!canvas.value || !pointerStart || Math.hypot(event.clientX-pointerStart.x, event.clientY-pointerStart.y) > 5) return;
+  pointerStart = null;
   const rect = canvas.value.getBoundingClientRect();
   const pointer = new THREE.Vector2(
     ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -561,7 +644,21 @@ function birdView() {
   controls.target.set(0, 0, -2);
   controls.update();
 }
-defineExpose({ resetView, topView, birdView });
+function focusUnit() {
+  const group = unitGroups.get(store.selectedUnitId);
+  const layout = store.selectedConfig?.visual_layout;
+  if (!group || !layout || !controls) return;
+  store.autoCruise = false;
+  const center = group.position.clone();
+  center.y = layout.size[1] / 2;
+  const distance = Math.max(13, Math.max(...layout.size) * 2.15);
+  controls.target.copy(center);
+  camera.position.copy(center).addScaledVector(new THREE.Vector3(0.48,0.82,0.92).normalize(), distance);
+  controls.update();
+  updateLabels();
+}
+watch(() => store.focusRequest, count => { if (count) focusUnit(); });
+defineExpose({ resetView, topView, birdView, focusUnit });
 
 function initializeScene() {
   if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
@@ -576,7 +673,7 @@ function initializeScene() {
   });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -589,6 +686,9 @@ function initializeScene() {
   sun.position.set(16, 28, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left:-26, right:26, top:24, bottom:-24, far:75 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.025;
   scene.add(sun);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(48, 32),
@@ -597,7 +697,7 @@ function initializeScene() {
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  const grid = new THREE.GridHelper(48, 48, 0x91aeb5, 0xc9dadd);
+  const grid = new THREE.GridHelper(48, 24, 0xafcace, 0xd7e5e7);
   grid.position.y = 0.015;
   scene.add(grid);
   buildScene();
@@ -605,20 +705,23 @@ function initializeScene() {
   resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(host.value);
   resize();
+  canvas.value.addEventListener("pointerdown", beginPick);
   canvas.value.addEventListener("pointerup", pick);
-  const clock = new THREE.Clock();
+  let lastFrame = performance.now();
   const animate = () => {
     frame = requestAnimationFrame(animate);
-    const dt = clock.getDelta();
+    const frameTime = performance.now();
+    const dt = Math.min(0.1, (frameTime - lastFrame) / 1000);
+    lastFrame = frameTime;
     if (store.animationEnabled) {
       const t = performance.now() * 0.001;
       waterMaterials.forEach(
         (mat, index) => (mat.opacity = 0.64 + Math.sin(t * 1.4 + index) * 0.08),
       );
-      mixers.forEach((mesh) => (mesh.rotation.y += dt * 2));
-      pumps.forEach((mesh) => (mesh.rotation.z += dt * 0.7));
+      mixers.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.y += dt * 2; });
+      pumps.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.z += dt * 0.7; });
       pipeObjects.forEach((item) => {
-        if (item.userData.curve) {
+        if (item.visible && item.userData.curve) {
           item.userData.offset =
             (item.userData.offset + dt * 0.08 * (store.waterFlowSpeed / 10000) * (store.state?.speed || 1)) % 1;
           item.position.copy(
@@ -659,6 +762,7 @@ function initializeScene() {
   };
   animate();
   sceneReady.value = true;
+  if (store.focusRequest) focusUnit();
 }
 function retryScene() {
   cancelAnimationFrame(frame);
@@ -670,11 +774,12 @@ function retryScene() {
 }
 onMounted(retryScene);
 watch(() => store.state, updateVisualState, { deep: false });
-watch(() => [store.selectedUnitId, store.showPipelines], updateVisualState);
+watch(() => [store.selectedUnitId, store.selectedSensorId, store.showPipelines], updateVisualState);
 watch(() => store.showLabels, updateLabels);
 onUnmounted(() => {
   cancelAnimationFrame(frame);
   resizeObserver?.disconnect();
+  canvas.value?.removeEventListener("pointerdown", beginPick);
   canvas.value?.removeEventListener("pointerup", pick);
   controls?.dispose();
   scene?.traverse((object) => {
@@ -692,6 +797,11 @@ onUnmounted(() => {
     <canvas ref="canvas" aria-label="虚拟水厂三维场景" :class="{ ready: sceneReady }" />
     <div v-if="!sceneReady" class="vp-scene-placeholder"><strong>{{ sceneError ? '三维场景未能启动' : '正在构建水厂三维场景…' }}</strong><p>{{ sceneError || '正在初始化设备、水面、工艺管线与灯光。' }}</p><button v-if="sceneError" @click="retryScene">重试三维渲染</button><div v-if="sceneError" class="vp-fallback-units"><button v-for="unit in store.config?.units || []" :key="unit.id" @click="store.selectUnit(unit.id)">{{ unit.name }}</button></div></div>
     <div class="vp-scene-vignette" />
+    <svg class="vp-leaders" width="100%" height="100%" aria-hidden="true">
+      <line v-for="label in labels.filter(l => l.visible)" :key="label.id"
+        :x1="label.x" :y1="label.y-8" :x2="label.anchorX" :y2="label.anchorY"
+        :stroke="label.id === store.selectedUnitId ? '#0a645b' : '#486e79'" />
+    </svg>
     <button
       v-for="label in labels"
       v-show="label.visible"

@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { reading, isHeld } from "../components/virtual-plant/reading";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import PointHistory from "../components/virtual-plant/PointHistory.vue";
+import PointBook from "../components/virtual-plant/PointBook.vue";
 import GasRate from "../components/virtual-plant/GasRate.vue";
 import VirtualPlantScene from "../components/virtual-plant/VirtualPlantScene.vue";
 import ProcessTopology from "../components/virtual-plant/ProcessTopology.vue";
@@ -13,7 +16,11 @@ const store = useVirtualPlantStore();
 const scene = ref<InstanceType<typeof VirtualPlantScene> | null>(null);
 const layer = ref<"name" | "methane" | "ch4_concentration">("name");
 const showFormula = ref(false);
-const activeBottom = ref<"trend" | "topology" | "alarms">("trend");
+const activeBottom = ref<"trend" | "topology" | "alarms" | "point">("trend");
+watch(() => store.selectedSensorId, id => {
+  if (id && store.state?.replay) activeBottom.value = "point";
+  else if (activeBottom.value === "point") activeBottom.value = "trend";
+}, {immediate:true});
 const equipmentValue = ref(0);
 const equipmentStatus = ref<EquipmentStatus>("on");
 const equipmentMode = ref<"auto" | "manual">("auto");
@@ -125,12 +132,14 @@ onUnmounted(() => store.stopPolling());
     <template v-else-if="store.config && store.state">
       <div class="vp-page-tools">
         <button @click="router.push('/data-ingestion')">数据接入</button>
+        <PointBook />
+        <button @click="router.push('/process')">查看二维流程</button>
         <button @click="showFormula = true">查看公式可信度</button>
       </div>
       <header class="vp-commandbar">
         <div class="vp-command-title">
           <span class="section-kicker">VIRTUAL PLANT V2.1 · {{ store.state.data_mode }}</span>
-          <h2>{{ store.config.plant_name }}</h2>
+          <h2>{{ isUploaded ? (store.state.replay?.site || "未分配") + " · 回放示意" : store.config.plant_name }}</h2>
         </div>
         <div class="vp-live-status">
           <div class="mode-status">
@@ -232,10 +241,16 @@ onUnmounted(() => store.stopPolling());
             <div><small>储量变化指示</small><strong>{{ formatValue(waterBalanceDelta) }}</strong><span>m³/d</span></div>
             <div><small>{{ isUploaded ? "累计记录能耗" : "累计示范能耗" }}</small><strong>{{ formatValue(store.state.total_energy_kwh, 1) }}</strong><span>kWh</span></div>
           </div>
-          <VirtualPlantScene ref="scene" :layer="layer" />
+          <VirtualPlantScene :key="store.state.replay?.session_id || store.state.data_mode" ref="scene" :layer="layer" />
         </main>
         <aside class="vp-detail-panel">
           <div class="vp-panel-title"><span>对象详情</span><em>{{ store.selectedUnit?.data_quality_status }}</em></div>
+          <div v-if="store.selectedSensor" class="selected-point" data-testid="selected-point">
+            <strong>{{ store.selectedSensor.name }}</strong>
+            <span>{{ reading(store.selectedSensor.value, '缺测') }} {{ store.selectedSensor.unit }} · {{ isHeld(store.selectedSensor.sampled_at, store.state.timestamp) ? '沿用 · ' : '' }}{{ store.selectedSensor.quality_code || store.selectedSensor.quality_status }}</span>
+            <small v-if="store.selectedSensor.sampled_at">{{ new Date(store.selectedSensor.sampled_at).toLocaleString("zh-CN") }} · 源行 {{ store.selectedSensor.source_row }}</small>
+            <button @click="scene?.focusUnit()">重新定位</button>
+          </div>
           <template v-if="store.selectedUnit && store.selectedConfig">
             <div class="vp-object-heading">
               <div>
@@ -253,7 +268,7 @@ onUnmounted(() => store.stopPolling());
             <section v-if="isUploaded" class="vp-detail-section">
               <h4>甲烷采样记录 · 只读</h4>
               <p v-for="sensor in store.selectedUnit.sensors.filter(s => ['methane','ch4_concentration'].includes(s.metric))" :key="sensor.id">
-                {{ sensor.name }} · {{ sensor.value ?? '缺测' }} {{ sensor.unit }} · {{ sensor.quality_code }}
+                {{ sensor.name }} · {{ reading(sensor.value, '缺测') }} {{ sensor.unit }} · {{ sensor.quality_code }}
                 <br>{{ sensor.sampled_at ? new Date(sensor.sampled_at).toLocaleString('zh-CN') : '尚无记录' }}
               </p>
               <small>未核定排放量，缺测不计为零。</small>
@@ -292,7 +307,7 @@ onUnmounted(() => store.stopPolling());
               </div>
               <button v-for="sensor in store.selectedUnit.sensors" :key="sensor.id" class="vp-sensor-row" :class="{ selected: store.selectedSensorId === sensor.id }" @click="store.selectSensor(store.selectedUnit!.unit_id, sensor.id)">
                 <span>{{ sensor.name }}</span>
-                <b>{{ sensor.value ?? (sensor.availability === "no_sensor" ? "无测点" : "无记录") }} {{ sensor.value === null ? "" : sensor.unit }}</b>
+                <b>{{ reading(sensor.value, sensor.availability === 'no_sensor' ? '无测点' : '无记录') }} {{ sensor.value === null ? "" : sensor.unit }}</b>
                 <em>{{ sensor.quality_status }}</em>
               </button>
             </section>
@@ -322,17 +337,20 @@ onUnmounted(() => store.stopPolling());
       </div>
       <section class="vp-bottom-panel">
         <nav>
+          <button v-if="store.selectedSensor && isUploaded" :class="{ active: activeBottom === 'point' }" @click="activeBottom = 'point'">测点采样</button>
           <button :class="{ active: activeBottom === 'trend' }" @click="activeBottom = 'trend'">状态趋势</button>
           <button :class="{ active: activeBottom === 'topology' }" @click="activeBottom = 'topology'">2D工艺拓扑</button>
           <button :class="{ active: activeBottom === 'alarms' }" @click="activeBottom = 'alarms'">告警与事件 <span>{{ alarmCount }}</span></button>
         </nav>
-        <UnitTrendChart v-if="activeBottom === 'trend'" />
+        <PointHistory v-if="activeBottom === 'point' && store.selectedSensor && isUploaded" />
+        <UnitTrendChart v-else-if="activeBottom === 'trend'" />
         <ProcessTopology v-else-if="activeBottom === 'topology'" />
         <div v-else class="vp-alarm-log">
           <div v-if="!eventLog.length" class="vp-empty good">当前无活动告警或事件</div>
-          <article v-for="alarm in eventLog" :key="alarm.id" :class="alarm.severity">
+          <article v-for="(alarm, i) in eventLog" :key="alarm.id + i" :class="alarm.severity">
             <time>{{ alarm.timestamp ? new Date(alarm.timestamp).toLocaleString("zh-CN", { hour12: false }) : `T+${alarm.simulation_minute} min` }}</time>
-            <strong>{{ alarm.message }}</strong><p>处理说明：{{ alarm.recoverable_action }}</p>
+            <strong>{{ alarm.message }}</strong>
+            <button v-if="alarm.unit_id" @click="store.locate(alarm.unit_id)">定位单元</button><p>处理说明：{{ alarm.recoverable_action }}</p>
           </article>
         </div>
       </section>

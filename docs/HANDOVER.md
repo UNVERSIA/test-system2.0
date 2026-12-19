@@ -17,3 +17,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 历史回放交接
 
 [归档操作和接口](ARCHIVE.md)。后端入口 backend/app/data_ingestion/archive.py，状态与增量回放在 backend/app/simulation/replay.py。前端为 ReplayArchive.vue 和 VirtualPlantPage.vue。用临时目录的 test_archive_restart_range_integrity_and_revision 验证重建服务后的恢复和损坏处理。test_incremental_replay_history_limit_and_rewind 验证长序列。V2.1 浏览器测试包含按厂站及批次检索和断点续播。当前只支持可信单机，不要把厂站标签当作访问控制。
+
+## 测点与视图
+
+[档案使用、接口及显示范围](POINTS.md)。三维与二维使用相同的 Pinia 选中状态。PointBook.vue 提供查找、记录核对和定位，PointHistory.vue 读取独立测点真实采样时间，ProcessEditor.vue 展示只读回放属性，VirtualPlantScene.vue 按工艺单元布局模型和测点。原始记录索引位于 ReplayEngine，按点位取有序切片，回放范围变化会更换会话。正式仪表标定与资产登记仍需设计。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reading } from "./reading";
 import { computed, ref, watch } from "vue";
 import { api } from "../../api";
 import type { UnitState } from "../../stores/virtualPlant";
@@ -50,7 +51,7 @@ async function inspect() {
         <p v-if="failure" role="alert">{{ failure }}</p>
         <template v-if="result">
           <small v-for="row in result.sources" :key="row.source_row + row.standard_tag">
-            第 {{ row.source_row }} 行 · {{ row.source_tag || row.standard_tag }} · {{ row.value ?? "缺测" }} {{ row.unit }}
+            第 {{ row.source_row }} 行 · {{ row.source_tag || row.standard_tag }} · {{ reading(row.value, "缺测") }} {{ row.unit }}
           </small>
           <small v-for="issue in result.issues" :key="issue">{{ issue }}</small>
           <template v-if="!result.issues.length">

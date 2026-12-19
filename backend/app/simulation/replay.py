@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
+from bisect import bisect_right
 from collections import defaultdict, deque
 from itertools import islice
 from app.data_ingestion.archive import save_bookmark
@@ -63,11 +66,18 @@ class ReplayEngine:
         self.range_start, self.range_end = self.timestamps[0], self.timestamps[-1]
         self.anomaly_timestamps = [item for item in report.replay_anomaly_timestamps if self.range_start <= item <= self.range_end]
         self._points = defaultdict(set)
+        self._sensor_ids = {}
+        self._samples = defaultdict(list)
         self._tags_by_unit: dict[str, set[str]] = {unit.id: set() for unit in config.units}
         for item in self.records:
             if item.unit_id not in self._tags_by_unit:
                 raise ValueError(f"标准化记录包含配置外工艺单元：{item.unit_id}")
-            self._points[item.unit_id, item.standard_tag].add(item.point_key)
+            key = item.point_key
+            if key not in self._sensor_ids:
+                encoded = json.dumps(key, ensure_ascii=False).encode("utf-8")
+                self._sensor_ids[key] = "upload:" + hashlib.sha256(encoded).hexdigest()[:24]
+            self._samples[self._sensor_ids[key]].append(item)
+            self._points[item.unit_id, item.standard_tag].add(key)
             self._tags_by_unit[item.unit_id].add(item.standard_tag)
         self.index = 0
         self.running = False
@@ -151,12 +161,12 @@ class ReplayEngine:
             sensors: list[SensorState] = []
             for tag in sorted(self._tags_by_unit[unit.unit_id]):
                 keys = sorted(self._points[unit.unit_id, tag])
-                for index, key in enumerate(keys):
+                for key in keys:
                     _, _, equipment, location, source = key
                     item = self._latest.get(key)
                     value = None if item is None else (item.status_value if item.status_value is not None else item.value)
                     label = " · ".join(filter(None, [TAG_NAMES.get(tag, tag), equipment, location, source]))
-                    sensor_id = f"upload:{unit.unit_id}:{tag}:{index}"
+                    sensor_id = self._sensor_ids[key]
                     sensors.append(SensorState(
                         id=sensor_id, name=label, metric=tag, value=value,
                         equipment_id=equipment or None, location=location or None, source_tag=source or None,
@@ -310,6 +320,27 @@ class ReplayEngine:
             self._rebuild(index)
             self.last_wall_time = time.monotonic() if self.running else None
             return self.current_state(False)
+
+    def point_history(self, session_id: str, sensor_id: str, limit: int = 120):
+        """Return original samples up to this replay frame, without forward fill."""
+        with self._lock:
+            if session_id != self.session_id:
+                raise ValueError("回放批次已切换，请刷新测点档案")
+            if sensor_id not in self._samples:
+                raise KeyError("测点不在当前回放范围")
+            samples = self._samples[sensor_id]
+            now = self.timestamps[self.index]
+            stop = bisect_right(samples, now, key=lambda item: item.timestamp)
+            rows = samples[max(0, stop - limit):stop]
+            return {
+                "session_id": session_id, "sensor_id": sensor_id, "import_id": self.import_id,
+                "unit_id": samples[0].unit_id, "metric": samples[0].standard_tag,
+                "as_of": now, "sample_count": stop,
+                "records": [row.model_dump(include={
+                    "timestamp", "source_row", "source_tag", "quality_code", "value",
+                    "unit", "source_unit", "status_value", "original_value",
+                }) for row in rows],
+            }
 
     def history(self, unit_id: str, limit: int = 240) -> list[HistoryPoint]:
         if unit_id not in self.history_by_unit:

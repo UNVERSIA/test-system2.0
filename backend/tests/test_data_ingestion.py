@@ -265,6 +265,22 @@ def test_metered_outlet_isolation_and_preview(client):
     unit = next(u for u in virtual_plant.current_state().units if u.unit_id == "odor_system")
     assert unit.methane_concentration is None
     assert {s.source_tag for s in unit.sensors if s.metric == "ch4_concentration"} == {"CH4-A", "CH4-B"}
+    point = next(s for s in unit.sensors if s.source_tag == "CH4-A")
+    trace_url = BASE + "/replay/points/" + point.id
+    params = {"session_id": session.session_id}
+    trace = client.get(trace_url, params=params).json()
+    assert trace["sample_count"] == 1
+    assert trace["records"][0]["source_unit"] == "ppm"
+    assert trace["records"][0]["value"] == pytest.approx(0.1)
+    assert client.get(trace_url, params={"session_id": "expired"}).status_code == 422
+    virtual_plant.step()
+    trace = client.get(trace_url, params={**params, "limit": 1}).json()
+    assert trace["sample_count"] == 2 and len(trace["records"]) == 1
+    assert trace["records"][0]["value"] == pytest.approx(0.12)
+    flow = next(s for s in unit.sensors if s.source_tag == "Q-A")
+    assert client.get(BASE + "/replay/points/" + flow.id, params=params).json()["sample_count"] == 1
+    virtual_plant.seek(index=0)
+    assert client.get(trace_url, params=params).json()["sample_count"] == 1
     url = BASE + "/replay/gas-rate"
     body = dict(session_id=session.session_id, timestamp=session.start.isoformat(), unit_id="odor_system", location="A")
     assert client.post(url, json=body).json()["kg_ch4_h"] is None
