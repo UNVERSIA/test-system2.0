@@ -1,0 +1,17 @@
+type Sample = {timestamp:string;kg_ch4_h:number|null;interval_kg:number|null;issues:string[];
+  seconds:number;included:boolean;excluded:string|null;sources:{row:number}[]};
+type Metric = {mae:number;rmse:number;bias:number};
+type Driver={name:string;unit:string;metric:string;before:number;after:number;contribution:number}
+type High={threshold:number;actual_count:number;counts:Record<string,{hits:number;missed:number;false_positives:number;recall:number|null}>}
+export type Report = {
+  generated_at:string;source_sha256:string;checksums:Record<string,string>;algorithm:string;
+  parameters:{unit_id:string;location:string;import_id:string;revision:string;max_gap_seconds:number;confirmed_dry_absolute:boolean};
+  change:null|{start:string;end:string;from_rate:number;to_rate:number;delta:number;drivers:Driver[]};
+  site:string;source_classification:string;grade:string;quarantined_rows:number;
+  start:string;end:string;covered_kg_ch4:number|null;coverage:number|null;scope:string;formula:string;
+  covered_seconds:number;duration_seconds:number;excluded_seconds:Record<string,number>;samples:Sample[];
+  valid_points:number;evaluation:null|{cadence_seconds:number;predictions:Array<{timestamp:string;actual:number;residual_forest:number;persistence:number}>;
+    high_values:High;sklearn:string;seed:number;status:string;reason?:string;windows:number;train_count:number;
+    test_count:number;train_end:string;test_start:string;test_end:string;metrics:Record<string,Metric>;relative_better:boolean;better_than_both:boolean}};
+export const names: Record<string,string> = {persistence:"上次读数持平",rolling_mean:"前四次均值",residual_forest:"随机森林残差校正",relative_forest:"相对变化森林（探索）"};
+export const fmt = (v:number|null)=>v===null ? "—" : Number(v.toPrecision(6)).toString();

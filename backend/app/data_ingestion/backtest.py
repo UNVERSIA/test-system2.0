@@ -51,6 +51,19 @@ def predict(train, test):
     }
 
 
+def high_values(train, actual, estimates):
+    """Strictly above nearest-rank training P90. No test values set the cutoff."""
+    threshold = sorted(y for _, _, y in train)[(9*len(train)-1)//10]
+    counts = {}
+    for name, predicted in estimates.items():
+        hits = sum(y > threshold and p > threshold for y, p in zip(actual, predicted))
+        missed = sum(y > threshold and p <= threshold for y, p in zip(actual, predicted))
+        false = sum(y <= threshold and p > threshold for y, p in zip(actual, predicted))
+        counts[name] = dict(hits=hits, missed=missed, false_positives=false,
+                            recall=hits/(hits+missed) if hits+missed else None)
+    return {"threshold":threshold, "actual_count":sum(y > threshold for y in actual), "counts":counts}
+
+
 def evaluate(samples, cadence):
     examples = []
     for i in range(4, len(samples)):
@@ -75,6 +88,7 @@ def evaluate(samples, cadence):
             "train_count": len(train), "test_count": len(test), "train_end": train[-1][0],
             "test_start": test[0][0], "test_end": test[-1][0], "features": FEATURES,
             "metrics": metrics, "relative_features": FEATURES[:5],
+            "high_values": high_values(train, actual, estimates),
             "relative_better": metrics["relative_forest"]["mae"] < reference,
             "better_than_both": metrics["residual_forest"]["mae"] < reference,
             "predictions": [{"timestamp": ts, "actual": actual[i],

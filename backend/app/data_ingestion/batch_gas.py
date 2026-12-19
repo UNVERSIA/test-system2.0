@@ -1,6 +1,7 @@
 """Retrospective, single-outlet dry gas accounting. Independent of the replay clock."""
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import permutations
 from math import fsum
 
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool
@@ -41,6 +42,32 @@ def options(import_id, revision):
     return {"start": batch.first_sample, "end": batch.last_sample,
             "outlets": [{"unit_id": key[0], "location": key[1], "count": count}
                         for key, count in sorted(outlets.items())]}
+
+
+def explain_change(samples):
+    """Average each input's marginal rate change over all 24 substitution orders."""
+    pairs = ((left, right) for left, right in zip(samples, samples[1:])
+             if right["included"] and right["interval_kg"] is not None)
+    pair = max(pairs, key=lambda p: abs(p[1]["kg_ch4_h"] - p[0]["kg_ch4_h"]), default=None)
+    if pair is None:
+        return None
+    left, right = pair
+    contributions = {tag: [] for tag in gas.FIELDS}
+    for order in permutations(gas.FIELDS):
+        inputs = left["inputs"].copy()
+        previous = left["kg_ch4_h"]
+        for tag in order:
+            inputs[tag] = right["inputs"][tag]
+            rate = gas.mass_rate(inputs)
+            contributions[tag].append(rate - previous)
+            previous = rate
+    return {"method": "mean-marginal-24-v1", "start": left["timestamp"], "end": right["timestamp"],
+            "from_rate": left["kg_ch4_h"], "to_rate": right["kg_ch4_h"],
+            "delta": right["kg_ch4_h"]-left["kg_ch4_h"],
+            "drivers": [{"metric": tag, "name": gas.FIELDS[tag][0], "unit": gas.FIELDS[tag][1],
+                         "before": left["inputs"][tag], "after": right["inputs"][tag],
+                         "contribution": fsum(values)/len(values)}
+                        for tag, values in contributions.items()]}
 
 
 def calculate(rows, query: BatchQuery):
@@ -93,6 +120,7 @@ def calculate(rows, query: BatchQuery):
     covered = fsum(row["seconds"] for row in samples if row["included"])
     masses = [row["interval_kg"] for row in samples if row["interval_kg"] is not None]
     return {"start": start, "end": end, "duration_seconds": duration, "covered_seconds": covered,
+            "change": explain_change(samples),
             "coverage": covered/duration if duration else None,
             "excluded_seconds": dict(reasons), "valid_points": sum(not row["issues"] for row in samples),
             "covered_kg_ch4": fsum(masses) if masses else None, "samples": samples,

@@ -22,3 +22,11 @@ GET archive/{import_id}/gas-outlets 按版本列出候选排口，POST archive/g
 |A 训练 B 测试|0.03110|0.03069|0.45464|0.04544|
 
 两个时间留出均有简单基准胜出。相对尺度方案是观察初次结果后提出的探索，需要独立复验。跨站还混有年份差异，A 训练 B 测试使用较晚年份训练，只能研究迁移。下阶段需多季节、多厂盲测，比较高峰漏报和误差区间。参考 [UNEP-DHI 指南](https://unepdhi.org/wp-content/uploads/sites/2/2025/12/Wastewater-Treatment-Solutions-for-Climate-Mitigation-A-Practical-Guide-final.pdf#page=47) 和 [时序验证示例](https://scikit-learn.org/stable/auto_examples/applications/plot_time_series_lagged_features.html)。
+
+## 导出与交班复核
+
+完成排口分析后选“预览与打印报告”，可下载不依赖网络的 HTML，也可用浏览器打印为 A4 PDF。建议使用原尺寸并关闭浏览器自带页眉页脚。导出包含文件名、厂站和测点，按原始数据的权限保管。报告列出 UTC 时段、版本及源文件 SHA-256，复核时请保留同批 JSON 与原文件。源文件摘要只用于比对内容，不验证仪器或报告签名。
+
+未确认口径时只出采样覆盖检查。确认后查看有效时段累计及最大相邻变化，橙底表示缺口。回测成功才有预测页，曲线展示公式估算、持平与残差校正，表格比较全部四种方法。查看误差最大的三个时刻时，先对照 JSON 的 samples 与 predictions 核查输入、时间同步与断档。
+
+P90 是将训练目标升序排列后取第 ceil(0.9 × 训练数) 项。实际值和预测值分别严格超过同一阈值才记为命中。实际高但预测不高为漏报，预测高但实际不高为误报。召回率等于命中数除以实际高值数，无高值记为空。统计单位为时刻，相邻点不合并成事件。合成示例的测试段仅一个高值，四种方法均漏报。平均误差较小仍可能遗漏高值，不能据此开启现场告警。

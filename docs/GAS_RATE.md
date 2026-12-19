@@ -19,3 +19,7 @@ dry-outlet-ideal-v1
 ## 接口
 
 POST /api/virtual-plant/ingestion/replay/gas-rate，传 session_id、timestamp（带时区）、unit_id、location、confirmed_dry_absolute。默认仅检查，返回 issues、sources、inputs、formula、kg_ch4_h、scope。切换会话后旧请求被拒绝。勾选仅针对本次试算，不作为现场校验证书。
+
+## 批次变化分解
+
+[排口分析](BATCH.md)在纳入积分的相邻区间中选取绝对流率差最大的一对，返回 change。以起点为基准，按顺序将浓度、气量、绝压、气温换成终点读数，每次记录公式输出的增量。对全部 24 种顺序取平均，得到每项的带符号贡献，和等于终点减起点的流率差（浮点误差除外）。单位 kg CH₄/h。未确认或没有有效区间返回空值。该方法解释公式的输入变化，不能判断工艺因果或推导设备操作。

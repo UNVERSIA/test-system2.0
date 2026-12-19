@@ -45,3 +45,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 厂站存储与离线恢复
 
 [操作步骤与演练](RECOVERY.md)。试点入口现在同时要求账号文件和独立厂站目录。旧版实例先停机迁移，勿直接替换正在使用的数据。storage.py 管理 WATER_DATA_DIR，recovery.py 提供 init、backup、verify、restore。backend/research/recovery_drill.py 使用独立临时目录验证恢复后的 API。现场另行保管账号文件、网关台账、服务配置、清单摘要和对应代码版本。待补现场容量测试和停机目标。
+
+## 排口报告验收
+
+按 [批次说明](BATCH.md) 从数据接入进入排口分析。对照 [变化分解](GAS_RATE.md) 检查贡献之和。运行 frontend 下的 npm.cmd run test:e2e -- virtual-plant-v2-1 -g 历史批次覆盖率，检查 test-results/virtual-plant/outlet-report 的 HTML、PDF、JSON。下次浏览器测试会清理该目录。测试使用合成数据及临时批次，重导后批次编号和生成时间会变化。现场上线前需另做跨季节回测，记录每段实际高值样本量、漏报与误报。

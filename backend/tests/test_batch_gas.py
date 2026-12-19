@@ -99,3 +99,31 @@ def test_standardized_outlet_api():
             assert client.post(BASE+"/archive/gas-report", json={**payload,"revision":"expired"}).status_code == 422
         finally:
             client.delete(BASE+"/imports/"+uid)
+
+
+def test_change_explanation_reconciles_and_skips_gaps():
+    rows = frame(0,0)+frame(5,.2)+frame(25,30)
+    for r in rows[4:8]:
+        if r.standard_tag == "gas_flow":
+            r.value *= 2
+        if r.standard_tag == "gas_temperature":
+            r.value += 10
+    change = calculate(rows, query())["change"]
+    assert change["end"] == T0+timedelta(minutes=5)
+    by_tag = {d["metric"]:d["contribution"] for d in change["drivers"]}
+    assert by_tag["gas_flow"] > 0 and by_tag["gas_temperature"] < 0
+    assert by_tag["gas_pressure"] == 0
+    assert sum(by_tag.values()) == pytest.approx(change["delta"])
+    assert calculate(rows,query(confirmed_dry_absolute=False))["change"] is None
+    assert calculate(frame(0)+frame(25),query())["change"] is None
+    assert calculate(frame(0)+frame(5),query())["change"]["delta"] == 0
+
+
+def test_peak_counts_use_only_training_values():
+    from app.data_ingestion.backtest import high_values
+    train = [(None,None,i) for i in range(1,11)]
+    score = high_values(train,[9,10,11,2],{"model":[11,10,8,1]})
+    assert score["threshold"] == 9 and score["actual_count"] == 2
+    assert score["counts"]["model"] == dict(hits=1,missed=1,false_positives=1,recall=.5)
+    flat = high_values(train,[9,8],{"model":[10,8]})
+    assert flat["counts"]["model"]["recall"] is None

@@ -3,14 +3,38 @@ import { computed, onMounted, ref, watch } from "vue";
 import { api } from "../../api";
 
 type Outlet = {unit_id:string;location:string;count:number};
-type Sample = {timestamp:string;kg_ch4_h:number|null;interval_kg:number|null;issues:string[];
-  seconds:number;included:boolean;excluded:string|null;sources:{row:number}[]};
-type Metric = {mae:number;rmse:number;bias:number};
-type Report = {site:string;source_classification:string;grade:string;quarantined_rows:number;
-  start:string;end:string;covered_kg_ch4:number|null;coverage:number|null;scope:string;formula:string;
-  covered_seconds:number;duration_seconds:number;excluded_seconds:Record<string,number>;samples:Sample[];
-  valid_points:number;evaluation:null|{status:string;reason?:string;windows:number;train_count:number;
-    test_count:number;train_end:string;test_start:string;test_end:string;metrics:Record<string,Metric>;relative_better:boolean;better_than_both:boolean}};
+import {fmt,names,type Report} from "./outletReport"
+import ReportSheet from "./ReportSheet.vue"
+import css from "./report.css?raw"
+const sheet=ref<InstanceType<typeof ReportSheet>>()
+const preview=ref<HTMLDialogElement>()
+const frame=ref<HTMLIFrameElement>()
+const html=ref("")
+function prepare(){
+  if(!sheet.value)return
+  const doc=document.implementation.createHTMLDocument("寻清问碳 · 单出口甲烷核算")
+  doc.documentElement.lang="zh-CN"
+  const charset=doc.createElement('meta')
+  charset.setAttribute('charset','utf-8')
+  doc.head.prepend(charset)
+  const policy=doc.createElement("meta")
+  policy.httpEquiv="Content-Security-Policy"
+  policy.content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  doc.head.append(policy)
+  const style=doc.createElement("style")
+  style.textContent=css
+  doc.head.append(style)
+  doc.body.append(sheet.value.$el.cloneNode(true))
+  html.value="<!doctype html>"+doc.documentElement.outerHTML
+  preview.value?.showModal()
+}
+function saveSheet(){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([html.value],{type:"text/html;charset=utf-8"}))
+  a.download="CH4-"+props.batch.import_id.slice(0,8)+".html"
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
 const props = defineProps<{batch:{import_id:string;original_filename:string;revision:string|null;site:string;source_classification:string}}>();
 const emit = defineEmits<{close:[]}>();
 const host = ref<HTMLDialogElement>();
@@ -24,11 +48,10 @@ const confirmed = ref(false), test = ref(false), busy = ref(false), error = ref(
 const report = ref<Report|null>(null);
 const page = ref(0);
 const gapsOnly = ref(false);
-const names: Record<string,string> = {persistence:"上次读数持平",rolling_mean:"前四次均值",residual_forest:"随机森林残差校正",relative_forest:"相对变化森林（探索）"};
 const rows = computed(()=> report.value?.samples.filter(r=>!gapsOnly.value || r.excluded || r.issues.length) || []);
 const visibleRows = computed(()=>rows.value.slice(page.value*25,page.value*25+25));
 const time = (t:string)=>new Date(t).toLocaleString("zh-CN",{hour12:false});
-const fmt = (v:number|null)=>v===null ? "—" : Number(v.toPrecision(6)).toString();
+
 const duration = (s:number)=>Number((s/60).toFixed(3)) + " 分钟";
 const peakRate = computed(()=>report.value?.samples.reduce((m,r)=>Math.max(m,r.kg_ch4_h??0),0) || 0);
 const marks = computed(()=>{
@@ -108,6 +131,15 @@ function download(){
       <p v-if="busy" role="status">正在核对批次与采样记录…</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <section v-if="report" data-testid="gas-result">
+        <div class="controls"><h3>{{confirmed?'出口核算摘要':'覆盖率检查'}}</h3>
+          <button class="primary" @click="prepare">预览与打印报告</button></div>
+        <div hidden><ReportSheet ref="sheet" :r="report" :filename="batch.original_filename"/></div>
+        <dialog class="print-dialog" ref="preview" aria-label="甲烷报告预览">
+          <header><b>核算报告 · A4</b><button @click="saveSheet">下载离线 HTML</button>
+          <button class="primary" @click="frame?.contentWindow?.print()">打印 / 保存 PDF</button>
+          <button @click="preview?.close()">返回核算</button></header>
+          <iframe ref="frame" title="核算报告内页" :srcdoc="html"></iframe>
+        </dialog>
         <div class="cards">
           <div>有效时段估算 · kg CH₄<b>{{ report.covered_kg_ch4===null?(confirmed?'无法估算':'未确认口径'):fmt(report.covered_kg_ch4) }}</b></div>
           <div>时间覆盖率<b>{{ report.coverage===null?'无时间跨度':(report.coverage*100).toFixed(1)+'%' }}</b></div>
@@ -129,16 +161,29 @@ function download(){
           <div class="dates"><span>{{ time(report.start) }}</span><span>{{ time(report.end) }}</span></div>
         </div>
         <p v-if="report.coverage!==1" class="warning">未覆盖时段不补零、不外推。<span v-for="(s,k) in report.excluded_seconds" :key="k">{{ k }} {{ duration(s) }}　</span></p>
+        <section v-if="report.change" class="changes">
+          <h3>相邻有效时刻最大流率变化　{{fmt(report.change.delta)}} kg CH₄/h</h3>
+          <small>{{time(report.change.start)}} 至 {{time(report.change.end)}} · 四项贡献合计为流率变化，仅解释公式。</small>
+          <div class="driver-grid">
+            <div v-for="d in report.change.drivers" :key="d.metric">{{d.name}}
+              <b :class="{up:d.contribution>0}">{{d.contribution>0?'+':''}}{{fmt(d.contribution)}}</b>
+              <small>{{fmt(d.before)}} → {{fmt(d.after)}} {{d.unit}}</small>
+            </div>
+          </div>
+        </section>
         <section v-if="report.evaluation" class="model">
           <h3>单步回测 · {{ report.evaluation.windows }} 个窗口</h3>
           <p v-if="report.evaluation.reason">{{ report.evaluation.reason }}</p>
           <template v-else>
             <small>按时间先后训练 {{ report.evaluation.train_count }} 个，测试 {{ report.evaluation.test_count }} 个。测试从 {{ time(report.evaluation.test_start) }} 开始。</small>
-            <table><thead><tr><th>方法</th><th>平均绝对误差</th><th>均方根误差</th><th>平均偏差</th></tr></thead>
+            <table><thead><tr><th>方法</th><th>平均绝对误差</th><th>均方根误差</th><th>平均偏差</th><th>高值漏报</th><th>误报</th></tr></thead>
               <tbody><tr v-for="(m,key) in report.evaluation.metrics" :key="key">
                 <td>{{ names[key] }}</td><td>{{ fmt(m.mae) }}</td><td>{{ fmt(m.rmse) }}</td><td>{{ fmt(m.bias) }}</td>
+                <td>{{report.evaluation.high_values.counts[key].missed}}</td>
+                <td>{{report.evaluation.high_values.counts[key].false_positives}}</td>
               </tr></tbody>
             </table>
+            <p>高值按超过训练段第 90 百分位 {{fmt(report.evaluation.high_values.threshold)}} kg CH₄/h 统计。测试段有 {{ report.evaluation.high_values.actual_count }} 个高值时刻，不能用作安全阈值。</p>
             <p>本段随机森林的平均绝对误差{{ report.evaluation.better_than_both?'低于两种基线':'未同时低于两种基线' }}。相对变化森林{{ report.evaluation.relative_better?'低于两种基线':'未同时低于两种基线' }}。目标是公式估算流率，单位 kg CH₄/h。不能据此判定现场精度。</p>
           </template>
         </section>
@@ -177,4 +222,11 @@ th,td{text-align:left;padding:7px;border-bottom:1px solid #d0e3e7}
 .scroll{overflow:auto;max-height:300px}
 footer{margin-top:12px}
 @media(max-width:900px){.fields,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.scroll table{min-width:660px}}
+dialog.print-dialog{width:min(980px,96vw);padding:0}
+.print-dialog header{padding:12px 20px}
+.print-dialog iframe{display:block;border:0;width:100%;height:78vh}
+.changes{padding:12px 0}
+.driver-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.driver-grid div{background:#f1f6f8;border-radius:8px;padding:10px}
+.up{color:#944514}
 </style>
