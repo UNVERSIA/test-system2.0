@@ -12,3 +12,10 @@
 .outlook th,.outlook td{text-align:left;padding:5px 6px}
 .outlook th{background:#eff4f6}
 .outlook td.active{background:#d9f4ee;font-weight:bold;color:#086458}
+
+@media print {
+  .outlook .evidence-row{padding:5px 0}
+  .outlook .evidence-row p{margin:2px 0}
+  .outlook th,.outlook td{padding:3px 6px}
+  .outlook .lead-grid>div{padding:8px 12px}
+}

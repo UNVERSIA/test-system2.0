@@ -31,7 +31,11 @@ export type Rolling=Detection & {
 export type Horizon={
   steps:number;seconds:number;windows:number;reason?:string;chosen:string;wins:Record<string,number>
   beat_both:boolean;reference_mae:number
-  final:{count:number;metrics:Record<string,Metric>;high_values:High}
+  final:{count:number;metrics:Record<string,Metric>;high_values:High
+    events:{eligible:number;unknown:number
+      methods:Record<string,{early:number;late:number;already_high:number;missed:number;false_starts:number;duplicates:number;uncertain:number}>
+      episodes:Array<{start:string;end:string;status:string;issued?:string;lead_seconds?:number;peak:number;samples:number;left_unknown:boolean;right_unknown:boolean}>}
+  }
   projection?:{target:string;value:number;last:number;lower:number;upper:number}
 }
 export type Outlook={protocol:string;origin:string;items:Horizon[];reason?:string}

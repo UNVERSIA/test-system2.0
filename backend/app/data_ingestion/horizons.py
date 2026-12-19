@@ -1,6 +1,7 @@
 """Direct, non-recursive outlet forecasts with time-ordered method screening."""
 from datetime import timedelta
 from math import ceil
+from .events import evaluate_events
 from .backtest import features, predict, score, high_values
 
 BASE = ("persistence", "rolling_mean")
@@ -50,6 +51,8 @@ def assess(examples, cadence, horizon, future=None, *, details=True):
     errors = sorted(abs(p-y) for p,y in zip(forecasts[chosen],actual))
     radius = errors[ceil(.90*(len(errors)+1))-1]
     record["high_values"] = high_values(train,actual,forecasts)
+    record["events"] = evaluate_events(test, forecasts, record["high_values"]["threshold"],
+                                       cadence, step, chosen, details)
     if details:
         record["predictions"] = [dict(timestamp=t,origin=t-step,actual=y,
                                       **{k:v[i] for k,v in forecasts.items()})

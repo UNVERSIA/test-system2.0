@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {fmt,names,type Outlook} from './outletReport'
+const verdict:Record<string,string>={early:'提前',late:'同步或滞后',already_high:'发出时已高',unknown:'起点未知',missed:'未触发'}
 defineProps<{data:Outlook;paper?:boolean}>()
 const stamp=(s:string)=>new Date(s).toISOString().slice(0,19).replace('T',' ')
 const lead=(s:number)=>s%60?s+' 秒':s/60+' 分钟'
@@ -32,10 +33,31 @@ const lead=(s:number)=>s%60?s+' 秒':s/60+' 分钟'
             <td v-for="k in ['persistence','rolling_mean','residual_forest','relative_forest']" :key="k" :class="{active:k===h.chosen}">{{fmt(h.final.metrics[k].mae)}}</td>
           </tr></tbody>
         </table>
-        <p>{{h.beat_both?'末段仍优于两条基线':h.chosen.includes('forest')?'末段未保持优势，暂不建议采用':'使用统计基线'}}　·　高值 {{h.final.high_values.actual_count}} 次，漏报 {{h.final.high_values.counts[h.chosen].missed}} 次，误报 {{h.final.high_values.counts[h.chosen].false_positives}} 次</p>
+        <p>{{h.beat_both?'末段仍优于两条基线':h.chosen.includes('forest')?'末段未保持优势，暂不建议采用':'使用统计基线'}}　·　高值 {{h.final.high_values.actual_count}} 点，漏报 {{h.final.high_values.counts[h.chosen].missed}} 次，误报 {{h.final.high_values.counts[h.chosen].false_positives}} 次</p>
+        <p>可复核事件 {{h.final.events.eligible}} 起　·　{{h.final.events.eligible ? '提前发现 '+h.final.events.methods[h.chosen].early+' 起' : '暂无提前识别证据'}}　·　起点未知 {{h.final.events.unknown}} 起　·　误触发 {{h.final.events.methods[h.chosen].false_starts}} 次</p>
       </div>
     </template>
-    <p>绿色格为测试前选定的方法。高值按训练段第 90 百分位判定。参考范围来自末段绝对误差，目标覆盖 90%，尚无后续独立样本验证。不同提前量的合格窗口可能不同。</p>
+    <p>绿色格为测试前选定的方法。高值按训练段第 90 百分位判定。连续超值合并，预测从低转高且目标落入事件、发出时尚未超值并早于首个高点才计提前。参考范围来自末段绝对误差，目标覆盖 90%，尚无后续独立样本验证。不同提前量的合格窗口可能不同。</p>
+  </details>
+  <details v-if="!paper && data.items.some(h=>h.projection)">
+    <summary>逐次复核高值事件</summary>
+    <p>只统计末段。断档或首行已经超值时，无法确认起点。＊表示边界不完整。提前量相对首次高值采样计算，负数表示滞后。P90 仅作统计对照。</p>
+    <template v-for="h in data.items" :key="h.steps">
+      <div v-if="h.projection" class="evidence-row">
+        <strong>{{lead(h.seconds)}} · {{names[h.chosen]}}　P90 {{fmt(h.final.high_values.threshold)}} kg CH₄/h</strong>
+        <p>误触发 {{h.final.events.methods[h.chosen].false_starts}}　重复 {{h.final.events.methods[h.chosen].duplicates}}　边界不明的信号 {{h.final.events.methods[h.chosen].uncertain}}</p>
+        <p v-if="!h.final.events.episodes.length">末段没有高值事件</p>
+        <div v-else style="overflow:auto;max-height:260px">
+          <table><thead><tr><th>首个高点 UTC</th><th>点数</th><th>峰值</th><th>发出时间 UTC</th><th>提前秒数</th><th>结果</th></tr></thead>
+            <tbody><tr v-for="r in h.final.events.episodes" :key="r.start">
+              <td>{{stamp(r.start)}}{{r.left_unknown?'＊':''}}</td><td>{{r.samples}}{{r.right_unknown?'＊':''}}</td>
+              <td>{{fmt(r.peak)}}</td><td>{{r.issued?stamp(r.issued):'—'}}</td>
+              <td>{{r.lead_seconds??'—'}}</td><td :class="{active:r.status==='early'}">{{verdict[r.status]}}</td>
+            </tr></tbody>
+          </table>
+        </div>
+      </div>
+    </template>
   </details>
 </div>
 </template>

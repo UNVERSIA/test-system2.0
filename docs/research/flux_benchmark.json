@@ -169,6 +169,53 @@
                   "recall": 0.3333333333333333
                 }
               }
+            },
+            "events": {
+              "protocol": "sample-rise-v1",
+              "eligible": 2,
+              "unknown": 1,
+              "methods": {
+                "persistence": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 1,
+                  "duplicates": 0,
+                  "uncertain": 1,
+                  "early_fraction": 0.0
+                },
+                "rolling_mean": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 1,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "residual_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 4,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "relative_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 1,
+                  "duplicates": 0,
+                  "uncertain": 1,
+                  "early_fraction": 0.0
+                }
+              }
             }
           },
           "beat_both": false,
@@ -335,6 +382,53 @@
                   "recall": 0.0
                 }
               }
+            },
+            "events": {
+              "protocol": "sample-rise-v1",
+              "eligible": 2,
+              "unknown": 0,
+              "methods": {
+                "persistence": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 1,
+                  "duplicates": 0,
+                  "uncertain": 1,
+                  "early_fraction": 0.0
+                },
+                "rolling_mean": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 1,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "residual_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 3,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "relative_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 0,
+                  "duplicates": 0,
+                  "uncertain": 1,
+                  "early_fraction": 0.0
+                }
+              }
             }
           },
           "beat_both": false,
@@ -499,6 +593,53 @@
                   "missed": 2,
                   "false_positives": 0,
                   "recall": 0.0
+                }
+              }
+            },
+            "events": {
+              "protocol": "sample-rise-v1",
+              "eligible": 2,
+              "unknown": 0,
+              "methods": {
+                "persistence": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 2,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "rolling_mean": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 0,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "residual_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 0,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "relative_forest": {
+                  "early": 0,
+                  "late": 0,
+                  "already_high": 0,
+                  "missed": 2,
+                  "false_starts": 0,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
                 }
               }
             }
@@ -1052,6 +1193,53 @@
                   "missed": 6,
                   "false_positives": 7,
                   "recall": 0.4
+                }
+              }
+            },
+            "events": {
+              "protocol": "sample-rise-v1",
+              "eligible": 5,
+              "unknown": 1,
+              "methods": {
+                "persistence": {
+                  "early": 0,
+                  "late": 2,
+                  "already_high": 0,
+                  "missed": 3,
+                  "false_starts": 4,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "rolling_mean": {
+                  "early": 0,
+                  "late": 1,
+                  "already_high": 0,
+                  "missed": 4,
+                  "false_starts": 3,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "residual_forest": {
+                  "early": 0,
+                  "late": 2,
+                  "already_high": 0,
+                  "missed": 3,
+                  "false_starts": 4,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
+                },
+                "relative_forest": {
+                  "early": 0,
+                  "late": 2,
+                  "already_high": 0,
+                  "missed": 3,
+                  "false_starts": 4,
+                  "duplicates": 0,
+                  "uncertain": 0,
+                  "early_fraction": 0.0
                 }
               }
             }
