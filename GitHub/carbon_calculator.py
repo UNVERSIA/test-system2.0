@@ -49,7 +49,7 @@ class CarbonCalculator:
             self.f_N2O = 273
 
         self.B0 = 0.25
-        self.MCF = 0.003
+        self.MCF = 0.003  # Legacy demonstration only, not the IPCC aerobic default.
 
         try:
             self.f_CH4 = self.factor_db.get_factor("CH4", "通用")
@@ -113,8 +113,16 @@ class CarbonCalculator:
         if missing_cols:
             raise ValueError(f"数据缺少必需列：{missing_cols}")
 
-        # 处理缺失值
-        df = df.fillna(0)
+        # Never turn missing concentrations or reversed COD into positive removal.
+        for name in required_cols:
+            if df[name].map(lambda value: isinstance(value, (bool, np.bool_))).any():
+                raise ValueError(f"{name} 不能使用布尔值")
+            values = pd.to_numeric(df[name], errors="coerce")
+            if values.isna().any() or not np.isfinite(values).all() or (values < 0).any():
+                raise ValueError(f"{name} 缺失或无效，暂停估算")
+            df[name] = values
+        if (df['进水COD(mg/L)'] < df['出水COD(mg/L)']).any():
+            raise ValueError("出水 COD 高于进水，请复核时段和样本配对")
 
         # N₂O直接排放 - 确保非负
         df['N2O_emission'] = np.maximum(0, (
@@ -126,7 +134,7 @@ class CarbonCalculator:
 
         # CH4直接排放 - 确保非负
         df['COD_removed'] = np.maximum(0, (
-                df['处理水量(m³)'] * np.abs(df['进水COD(mg/L)'] - df['出水COD(mg/L)']) / 1000
+                df['处理水量(m³)'] * (df['进水COD(mg/L)'] - df['出水COD(mg/L)']) / 1000
         ))
 
         df['CH4_emission'] = np.maximum(0, df['COD_removed'] * self.B0 * self.MCF)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from threading import Thread
-from . import access
+from . import access, methane
 import io
 import json
 import math
@@ -87,6 +87,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="污水处理甲烷监测调控与智慧科普系统 API", version="1.0.0")
 access.install(app)
+app.include_router(methane.router)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 if os.getenv("WATER_DATA_DIR") or (storage.DATA / "station.json").exists():
@@ -274,7 +275,9 @@ def calc_chain(df: pd.DataFrame) -> pd.DataFrame:
 @app.post("/api/carbon/direct")
 def carbon_direct(payload: RecordsRequest):
     try:
-        return {"records": records(calculator.calculate_direct_emissions(frame(payload.records)))}
+        return {"records": records(calculator.calculate_direct_emissions(frame(payload.records))),
+                "method": "legacy-cod-demo", "reportable": False,
+                "warning": "旧版 COD 情景，仅供演示。IPCC 年度估算请用 methane-inventory。"}
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 

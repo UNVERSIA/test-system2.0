@@ -105,7 +105,7 @@ class DataSimulator:
         cod_in_base = 250
         cod_in_seasonal = self.generate_seasonal_pattern(length, 30, np.pi / 3)
         # 更强的逐年改善趋势
-        cod_in_trend = self.generate_trend(length, -0.15)  # 增强逐年改善
+        cod_in_trend = self.generate_trend(length, -0.15 / 365)  # 合成情景按年变化
         # 添加年度间随机波动
         cod_in_year_var = self.generate_noise(length, 15)
         cod_in_noise = self.generate_noise(length, 12)
@@ -120,7 +120,7 @@ class DataSimulator:
         # 进水TN - 增强年度变化
         tn_in_base = 40
         tn_in_seasonal = self.generate_seasonal_pattern(length, 8, np.pi / 2)
-        tn_in_trend = self.generate_trend(length, -0.08)  # 增强趋势
+        tn_in_trend = self.generate_trend(length, -0.08 / 365)
         tn_in_year_var = self.generate_noise(length, 3)
         tn_in_noise = self.generate_noise(length, 3)
         tn_in = tn_in_base + tn_in_seasonal + tn_in_trend + tn_in_year_var + tn_in_noise
@@ -129,7 +129,10 @@ class DataSimulator:
         tn_removal = 0.75 + 0.005 * years + 0.002 * np.sin(years * np.pi / 2)
         tn_out = tn_in * (1 - tn_removal) + self.generate_noise(length, 2)
 
-        return cod_in, cod_out, tn_in, tn_out
+        # Bound synthetic draws only. Never apply this to uploaded measurements.
+        cod_in = np.maximum(cod_in, 0)
+        tn_in = np.maximum(tn_in, 0)
+        return cod_in, np.clip(cod_out, 0, cod_in), tn_in, np.clip(tn_out, 0, tn_in)
 
     def generate_simulated_data(self, save_path="data/simulated_data.csv"):
         """生成完整的模拟数据集"""
@@ -166,24 +169,10 @@ class DataSimulator:
 
         df = pd.DataFrame(data)
 
-        # 确保没有NaN值
-        df = df.fillna(0)
-
-        # 确保所有数值都是正数
-        for col in df.select_dtypes(include=[np.number]).columns:
-            df[col] = df[col].abs()
-
-        # 计算甲烷排放数据（确保包含total_CO2eq列）
-        try:
-            calculator = CarbonCalculator()
-            df_with_emissions = calculator.calculate_direct_emissions(df)
-            df_with_emissions = calculator.calculate_indirect_emissions(df_with_emissions)
-            df_with_emissions = calculator.calculate_unit_emissions(df_with_emissions)
-            df = df_with_emissions
-        except Exception as e:
-            print(f"计算甲烷排放数据时出错: {e}")
-            # 如果计算失败，添加一个默认的total_CO2eq列
-            df['total_CO2eq'] = df['电耗(kWh)'] * 0.5 + df['处理水量(m³)'] * 0.1
+        calculator = CarbonCalculator()
+        df = calculator.calculate_direct_emissions(df)
+        df = calculator.calculate_indirect_emissions(df)
+        df = calculator.calculate_unit_emissions(df)
 
         # 新增：创建月度聚合数据
         df_monthly = self._create_monthly_data(df)
