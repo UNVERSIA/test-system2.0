@@ -168,3 +168,7 @@ python -m pytest backend/tests/test_monitor.py backend/tests/test_access.py back
 python backend/research/station_check.py --installed work/W05
 work/W05/runtime/Scripts/python.exe -I -B backend/research/check_demo.py work/W05 --drill
 ```
+
+## 2026-12-20 · 未发预测时段复核
+
+工作目录 G:/Projects/test-system2.0，分支 feature/light-transparent-theme。恢复时先看 GATEWAY.md 末尾。下一步将未发观测和已发核对分开呈现，事先确定研究阈值和提前量，区分模型判断偏低、未发、迟发及无有效观测，核查历史覆盖和表增长后再构建、验收新包。尚无合作厂或现场数据。复测命令 python -m pytest backend/tests/test_shadow_period.py backend/tests/test_shadow.py backend/tests/test_gateway_outlet.py -q。

@@ -73,3 +73,28 @@ def test_actual_grid_across_days_and_missing_target(tmp_path):
     report=period.report(gw,query(gw,end=NOW.date()+timedelta(days=1)))
     assert [r["due"] for r in report["days"]]==[959,481]
     assert report["total"]["missing"]==1 and report["total"]["unissued"]==1439
+
+def test_unissued_valid_only_preserved_across_restart(tmp_path):
+    gw = trial(tmp_path)
+    sample(gw,241,(240,)*4)
+    sample(gw,301,(300,)*4,quality="BAD")
+    sample(gw,332,(330,)*4)
+    sample(gw,361,(360,360,None,360),pressure=110000)
+    sample(gw,366,(360,)*4,pressure=110000)
+    sample(gw,368,(360,)*4,pressure=110000)
+    with closing(sqlite3.connect(gw.database)) as db, db:
+        rows = db.execute("SELECT target,kg_ch4_h,sources FROM shadow_unissued ORDER BY target").fetchall()
+        assert len(rows)==4 and len(json.loads(rows[-1][2]))==4
+        assert rows[-1][0]==(NOW+timedelta(seconds=360)).isoformat()
+        db.execute("DELETE FROM readings")
+    gw = setup(tmp_path,enabled)
+    sample(gw,421,(420,)*4,unit="wrong")
+    report = period.report(gw,query(gw))
+    total = report["total"]
+    assert total["unissued"]==6 and total["unissued_observed"]==4
+    assert report["days"][0]["unissued_peak_kg_ch4_h"]==rows[-1][1]>rows[0][1]
+    assert total["issued"]==total["scored"]==1
+    with closing(sqlite3.connect(gw.database)) as db:
+        db.execute("DROP TABLE shadow_unissued")
+    legacy = period.report(gw,query(gw))["total"]
+    assert legacy["unissued_observed"]==0 and legacy["unissued_peak_kg_ch4_h"] is None

@@ -31,11 +31,12 @@ class Query(BaseModel):
 
 class Stats:
     def __init__(self):
-        self.counts = dict(due=0,issued=0,off_grid=0,pending=0,invalid=0,missing=0,scored=0,
+        self.counts = dict(due=0,unissued_observed=0,issued=0,off_grid=0,pending=0,invalid=0,missing=0,scored=0,
                            timely=0,paired=0,eligible=0,incompatible=0)
         self.errors = {k:[0.,0.,0.] for k in METHODS}
         self.lead_sum = 0.
         self.minimum = None
+        self.unissued_peak = None
 
     def add(self, lead, status, errors, threshold):
         c = self.counts
@@ -61,7 +62,7 @@ class Stats:
         n = c["eligible"]
         metrics = {k:dict(mae=a/n,rmse=sqrt(b/n),bias=d/n)
                    for k,(a,b,d) in self.errors.items()} if n else {}
-        return dict(**c,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
+        return dict(**c,unissued_peak_kg_ch4_h=self.unissued_peak,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
                     mean_lead_s=self.lead_sum/c["issued"] if c["issued"] else None,metrics=metrics)
 
 
@@ -119,6 +120,19 @@ def report(collector, request):
             stats.counts["due"] = max(0,last-first+1)
             total.counts["due"] += stats.counts["due"]
             daily[request.start+i*DAY] = stats
+        # Databases from earlier releases may not yet have the observation ledger.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shadow_unissued'").fetchone():
+            for stamp, rate in db.execute("""SELECT target,kg_ch4_h FROM shadow_unissued u
+                    WHERE revision=? AND outlet=? AND target>=? AND target<? AND checked<=?
+                    AND formula=? AND NOT EXISTS (SELECT 1 FROM shadow_trials t
+                    WHERE t.revision=u.revision AND t.outlet=u.outlet AND t.target=u.target)""",
+                    (request.revision,group,start.isoformat(),end.isoformat(),checked.isoformat(),gas.VERSION)):
+                target = datetime.fromisoformat(stamp)
+                if target<=anchor or target>checked or (target-anchor)%step:
+                    continue
+                for stats in (daily[target.astimezone(LOCAL).date()],total):
+                    stats.counts["unissued_observed"] += 1
+                    stats.unissued_peak = max(rate,stats.unissued_peak or 0.)
         for t,issued,forecast,status,result in trials(db,request.revision,group,start,end):
             target = datetime.fromisoformat(t)
             if target>checked:

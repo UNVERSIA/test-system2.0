@@ -13,6 +13,45 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def read_frame(db, key, target, outlet):
+    rows = db.execute("""SELECT tag,stamp,value,unit,quality,first_seen FROM readings
+        WHERE revision=? AND stamp=? AND tag IN (?,?,?,?)""", (key,target,*outlet.tags))
+    return {r[0]:dict(zip(("tag","stamp","value","unit","quality","first_seen"), r)) for r in rows}
+
+
+def retain_unissued(db, key, enabled, points, snapshot, now):
+    """Keep valid on-grid observations even when no forecast was made."""
+    db.execute("""CREATE TABLE IF NOT EXISTS shadow_unissued (
+        revision TEXT, outlet TEXT, target TEXT, checked TEXT, formula TEXT,
+        kg_ch4_h REAL NOT NULL, sources TEXT NOT NULL,
+        PRIMARY KEY(revision,outlet,target))""")
+    for group, outlet in enabled.items():
+        row = db.execute("SELECT anchor FROM shadow_schedule WHERE revision=? AND outlet=?",
+                         (key,group)).fetchone()
+        if not row:
+            continue
+        anchor = datetime.fromisoformat(row[0])
+        step = timedelta(seconds=outlet.shadow_cadence_s)
+        # Revisit a timestamp as each of the four instruments arrives.
+        for stamp in {snapshot[tag][0] for tag in outlet.tags if tag in snapshot}:
+            target = datetime.fromisoformat(stamp)
+            if target <= anchor or target > now or (target-anchor) % step:
+                continue
+            args = (key, group, stamp)
+            if db.execute("""SELECT 1 FROM shadow_trials WHERE revision=? AND outlet=? AND target=?
+                    UNION ALL SELECT 1 FROM shadow_unissued WHERE revision=? AND outlet=? AND target=?""",
+                    args + args).fetchone():
+                continue
+            frame = read_frame(db,key,stamp,outlet)
+            if len(frame) != 4:
+                continue
+            result = evaluate_frame(outlet, points, frame)
+            if not result["issues"]:
+                db.execute("INSERT INTO shadow_unissued VALUES(?,?,?,?,?,?,?)",
+                           (*args,now.isoformat(),gas.VERSION,result["kg_ch4_h"],
+                            json.dumps(result["sources"],allow_nan=False)))
+
+
 def settle(db, key, reg, now, snapshot):
     """Resolve only previously committed forecasts during a later successful poll."""
     enabled = {o.tags[0]:o for o in reg.outlets if o.shadow_cadence_s}
@@ -30,9 +69,7 @@ def settle(db, key, reg, now, snapshot):
     resolved = []
     for group, target, issued in due:
         outlet = enabled[group]
-        rows = db.execute("""SELECT tag,stamp,value,unit,quality,first_seen FROM readings
-             WHERE revision=? AND stamp=? AND tag IN (?,?,?,?)""", (key,target,*outlet.tags))
-        frame = {r[0]:dict(zip(("tag","stamp","value","unit","quality","first_seen"), r)) for r in rows}
+        frame = read_frame(db,key,target,outlet)
         deadline = datetime.fromisoformat(target)+timedelta(seconds=min(points[t].max_age_s for t in outlet.tags))
         if len(frame)<4 and now<=deadline:
             continue
@@ -47,6 +84,7 @@ def settle(db, key, reg, now, snapshot):
             outlet=? AND target=? AND status='pending'""",
             (status,json.dumps(result,allow_nan=False),key,group,target))
     shadow_coverage.advance(db,key,enabled,now,snapshot,resolved)
+    retain_unissued(db,key,enabled,points,snapshot,now)
 
 
 def forecast(frames, reg, step):
