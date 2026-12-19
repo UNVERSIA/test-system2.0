@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..storage import DATA as DATA_ROOT
 from .schemas import ImportManifest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA_ROOT = ROOT / "data"
 INCOMING = DATA_ROOT / "incoming"
 PROCESSED = DATA_ROOT / "processed"
 QUARANTINE = DATA_ROOT / "quarantine"

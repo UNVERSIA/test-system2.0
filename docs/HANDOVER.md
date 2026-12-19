@@ -41,3 +41,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 账号与人工处置交接
 
 [账号和部署入口](ACCESS.md)。app/access.py 实现账号配置、内存会话与后端角色检查。app/pilot.py 强制服务传入策略路径。monitor.py 的 reviews 表按事件和动作约束唯一，签收与办结独立于传感器状态。前端 AccessGate.vue 和 api.ts 管理会话，GatewayMonitor.vue 展示待办与处置记录。Vite 优先解析 TypeScript 源文件，避开历史 api.js 产物。下一步补充跨版本待办查询、部署备份与恢复演练。
+
+## 厂站存储与离线恢复
+
+[操作步骤与演练](RECOVERY.md)。试点入口现在同时要求账号文件和独立厂站目录。旧版实例先停机迁移，勿直接替换正在使用的数据。storage.py 管理 WATER_DATA_DIR，recovery.py 提供 init、backup、verify、restore。backend/research/recovery_drill.py 使用独立临时目录验证恢复后的 API。现场另行保管账号文件、网关台账、服务配置、清单摘要和对应代码版本。待补现场容量测试和停机目标。

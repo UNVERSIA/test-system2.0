@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from threading import Thread
 from . import access
-from .data_ingestion import monitor
 import io
 import json
 import math
@@ -23,6 +22,8 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / "GitHub"
 load_dotenv(ROOT / "backend" / ".env")
+from . import storage
+from .data_ingestion import monitor
 if str(GITHUB) not in sys.path:
     sys.path.insert(0, str(GITHUB))
 
@@ -68,6 +69,7 @@ except Exception:
 async def lifespan(application: FastAPI):
     policy = access.configured()
     application.state.access = policy
+    storage.check_site(storage.DATA, policy.site if policy else None)
     collector = monitor.configured(virtual_plant.demo.config.units, policy.site if policy else None)
     application.state.monitor = collector
     if collector:
@@ -88,7 +90,11 @@ access.install(app)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 calculator = CarbonCalculator()
-factor_db = CarbonFactorDatabase(str(ROOT / "data" / "carbon_factors.db"))
+if os.getenv("WATER_DATA_DIR") or (storage.DATA / "station.json").exists():
+    _initial_policy = access.configured()
+    storage.check_site(storage.DATA, _initial_policy.site if _initial_policy else None)
+    del _initial_policy
+factor_db = CarbonFactorDatabase(str(storage.DATA / "carbon_factors.db"))
 virtual_plant = VirtualPlantService()
 app.include_router(create_ingestion_router(virtual_plant))
 
@@ -240,8 +246,8 @@ async def upload_data(file: UploadFile = File(...)):
 @app.post("/api/data/simulate")
 def simulate_data() -> dict[str, Any]:
     simulator = DataSimulator()
-    out = simulator.generate_simulated_data(str(ROOT / "data" / "simulated_data.csv"))
-    monthly_path = ROOT / "data" / "simulated_data_monthly.csv"
+    out = simulator.generate_simulated_data(str(storage.DATA / "simulated_data.csv"))
+    monthly_path = storage.DATA / "simulated_data_monthly.csv"
     monthly = pd.read_csv(monthly_path) if monthly_path.exists() else pd.DataFrame()
     return {"records": records(out), "monthly_records": records(monthly), "columns": list(out.columns)}
 

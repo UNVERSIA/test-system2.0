@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 from app.access import Policy, enroll, ROLES
+from app.recovery import initialize
 
 
 if __name__ == "__main__":
@@ -27,7 +28,8 @@ if __name__ == "__main__":
         (folder/"register.json").write_text(json.dumps(register), "utf8")
         (folder/"latest.csv").write_text("tag,timestamp,value,unit,quality\nGAS-01,"+
             datetime.now(timezone.utc).isoformat()+",1800,ppm,BAD\n", "utf8")
-        env = dict(os.environ, WATER_ACCESS_FILE=str(staff), WATER_GATEWAY_DIR=str(folder),
+        initialize(folder/"runtime", site)
+        env = dict(os.environ, WATER_DATA_DIR=str(folder/"runtime"), WATER_ACCESS_FILE=str(staff), WATER_GATEWAY_DIR=str(folder),
                    STATION_TEST_KEY=password)
         env.pop("VITE_API_PROXY_TARGET", None)
         env.pop("VITE_API_BASE_URL", None)

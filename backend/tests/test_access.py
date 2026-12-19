@@ -113,3 +113,7 @@ def test_pilot_entry_requires_explicit_policy(monkeypatch):
     monkeypatch.delenv("WATER_ACCESS_FILE", raising=False)
     with pytest.raises(RuntimeError, match="WATER_ACCESS_FILE"):
         runpy.run_module("app.pilot")
+    monkeypatch.setenv("WATER_ACCESS_FILE", "configured")
+    monkeypatch.delenv("WATER_DATA_DIR", raising=False)
+    with pytest.raises(RuntimeError, match="WATER_DATA_DIR"):
+        runpy.run_module("app.pilot")

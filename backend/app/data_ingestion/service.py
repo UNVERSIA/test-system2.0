@@ -12,7 +12,7 @@ import pandas as pd
 from .archive import artifact_hashes
 from .mapping import NormalizationResult, missing_fields, normalize_records, suggest_mappings
 from .provenance import (
-    DATA_ROOT, MAX_UPLOAD_BYTES, PROCESSED, QUARANTINE, RUNTIME_MAPPINGS,
+    ROOT, DATA_ROOT, MAX_UPLOAD_BYTES, PROCESSED, QUARANTINE, RUNTIME_MAPPINGS,
     atomic_json, incoming_dir, load_manifest, new_manifest, processed_dir,
     quarantine_dir, safe_filename, save_manifest, sha256_file, source_path,
 )
@@ -50,7 +50,7 @@ class IngestionService:
             validate_file_type(target)
             digest = sha256_file(target)
             sheets = sheet_names(target)
-            demo_hashes = {sha256_file(path) for path in (DATA_ROOT / "demo").glob("*") if path.suffix.lower() in {".csv", ".xlsx"}}
+            demo_hashes = {sha256_file(path) for path in (ROOT / "data" / "demo").glob("*") if path.suffix.lower() in {".csv", ".xlsx"}}
             classification = "DEIDENTIFIED_DEMO" if digest in demo_hashes else "UNVERIFIED_UPLOAD"
             manifest = ImportManifest(
                 import_id=import_id, original_filename=safe, stored_filename=target.name,

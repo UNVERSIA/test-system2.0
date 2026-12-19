@@ -4,7 +4,7 @@
 
 每个厂站独立部署应用、数据目录、浏览器站点和账号文件。仿真引擎、归档、聊天记录、因子库仍由单实例共享。不能把多个厂的历史数据放入同一实例后仅靠厂站名隔离。监测台账 site 须与账号文件中的 site 完全一致。厂站名来自人工配置，需现场核对数据源。
 
-试点统一使用 app.pilot:app 入口，必须在服务进程环境中配置 WATER_ACCESS_FILE。未设置变量、账号文件损坏或不可读时停止启动。app.main:app 保留旧的本机开发方式，未设置变量时允许匿名访问既有工作台、归档和仿真接口，禁止人工签收，网关仅接受明确标注 synthetic=true 的台账。不能将此开发入口对外开放，也不要用未授权实例打开试点数据目录。
+试点统一使用 app.pilot:app 入口，必须在服务进程环境中配置 WATER_ACCESS_FILE 和 WATER_DATA_DIR。新部署先按 [恢复说明](RECOVERY.md) 初始化数据目录，旧版试点先备份再恢复到独立目录。未设置变量、账号文件损坏或不可读时停止启动。app.main:app 保留旧的本机开发方式，未设置变量时允许匿名访问既有工作台、归档和仿真接口，禁止人工签收，网关仅接受明确标注 synthetic=true 的台账。不能将此开发入口对外开放，也不要用未授权实例打开试点数据目录。
 
 ## 角色与处置
 
@@ -25,6 +25,7 @@
 ```powershell
 $env:WATER_ACCESS_FILE = 'C:\StationPrivate\accounts.json'
 $env:WATER_GATEWAY_DIR = 'C:\StationFeed'
+$env:WATER_DATA_DIR = 'E:\StationData\North-01'
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' shift01 operator
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' audit01 viewer
 python -m app.access $env:WATER_ACCESS_FILE '示例厂' manager01 admin

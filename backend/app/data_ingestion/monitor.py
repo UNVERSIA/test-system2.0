@@ -17,9 +17,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..storage import DATA
 from .units import RULES, convert_value
 
-ROOT = Path(__file__).resolve().parents[3]
 COLUMNS = ["tag", "timestamp", "value", "unit", "quality"]
 
 
@@ -321,5 +321,5 @@ def configured(units, site=None):
     folder = os.getenv("WATER_GATEWAY_DIR")
     if not folder:
         return None
-    return Collector(Path(folder), ROOT / "data/processed/gateway/monitor.sqlite3",
+    return Collector(Path(folder), DATA / "processed/gateway/monitor.sqlite3",
                      {u.id: u.name for u in units}, site)
