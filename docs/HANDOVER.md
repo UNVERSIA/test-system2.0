@@ -97,3 +97,7 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 在项目根目录使用 python project.py check 检查项目、数据、Python 与 Node 临时目录、npm 与 pip 缓存所在卷。python project.py dev 启动开发服务。unit、backend、browser、build、station-check 分别运行前端单测、后端测试、浏览器测试、构建和单站联调。临时文件落在项目 work 下，已被 Git 忽略。开发入口需要已安装依赖，使用本机 Node 24 验证。frontend 内直接运行 npm 脚本也会加载 project-env.mjs，frontend/.npmrc 将 npm 缓存放在项目卷。
 
 只影响当前命令及其子进程。直接运行独立 Python、全局 npm 或其他应用仍可使用系统临时路径。显式指定的 WATER_DATA_DIR 优先，启动器不擅自迁移生产站点。运行中的机器应保留足够系统盘空间。交付物和临时文件不要放入对外提供下载的前端静态目录。
+
+## 网关时效升级
+
+升级前停服务并备份。新版本首次成功读入快照时按需增加 readings.first_seen。不可把旧版进程直接连回已升级的库。对照网关和采集机时钟，确认一条读数多次轮询后首次读取不变，旧数据不回填。按 [网关说明](GATEWAY.md) 导出时效记录，接下来需要现场采样计划、采集端导出时间、推理完成与操作员收件时间，方能验证端到端提前量。

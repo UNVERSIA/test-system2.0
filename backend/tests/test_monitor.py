@@ -174,3 +174,35 @@ def test_event_window_limited(gateway):
     pending = gateway.view(now=NOW+timedelta(seconds=60), pending=True)
     assert all(event["state"] != "good" for event in pending["events"])
     assert len(pending["events"]) == 31
+
+
+def test_first_seen_survives_duplicates_restart_and_conflict(gateway):
+    a = tick(gateway, csv_row(200), 3.25)
+    first = a["history"][0]
+    assert first["delay_s"] == 3.25
+    assert tick(create(gateway.folder), csv_row(200), 25)["history"][0] == first
+    assert tick(gateway, csv_row(201), 26)["status"] == "conflict"
+    result = tick(gateway, csv_row(300, 10, quality="BAD"), 27)
+    assert result["timing"] == dict(known=2, unknown=0, late=1, p95_s=17, maximum_s=17)
+    assert result["history"][0] == first
+
+
+def test_legacy_readings_have_unknown_arrival(gateway):
+    import sqlite3
+    tick(gateway, csv_row())
+    with sqlite3.connect(gateway.database) as db:
+        db.execute("ALTER TABLE readings DROP COLUMN first_seen")
+    view = tick(gateway, csv_row(), 4)
+    assert view["timing"]["unknown"] == 1 and view["timing"]["p95_s"] is None
+    assert view["history"][0]["first_seen"] is None
+    assert tick(gateway, csv_row(100, 5), 20)["timing"]["late"] == 0
+
+
+def test_delayed_sample_cannot_seed_methane_review(gateway):
+    cfg = dict(site="复核站", synthetic=True, points=[dict(POINT, change_limit=.05)])
+    (gateway.folder/"register.json").write_text(json.dumps(cfg), "utf8")
+    for i in range(6):
+        view = tick(gateway, csv_row(2000 if i == 5 else 100, i*5), max(16, i*5))
+    assert view["change"]["status"] == "timing"
+    assert not view["points"][0]["review"]
+    assert tick(gateway, csv_row(2000, 30), 30)["change"]["status"] == "review"

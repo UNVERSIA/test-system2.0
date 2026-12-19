@@ -99,6 +99,22 @@ def parse_snapshot(content: bytes, points: dict[str, Point], now: datetime):
     return result
 
 
+def timed_sample(row):
+    sample = dict(zip(("stamp", "value", "reason", "quality", "first_seen"), row))
+    seen = sample["first_seen"]
+    sample["delay_s"] = ((datetime.fromisoformat(seen) -
+                          datetime.fromisoformat(sample["stamp"])).total_seconds() if seen else None)
+    return sample
+
+
+def timing_summary(history, max_age):
+    delays = sorted(r["delay_s"] for r in history if r["delay_s"] is not None)
+    return dict(known=len(delays), unknown=len(history)-len(delays),
+                late=sum(d > max_age for d in delays),
+                p95_s=delays[math.ceil(.95*len(delays))-1] if delays else None,
+                maximum_s=max(delays, default=None))
+
+
 def methane_change(point, history):
     """Compare the current good methane sample against five prior observations."""
     limit = point["change_limit"]
@@ -109,6 +125,9 @@ def methane_change(point, history):
             or window[-1]["stamp"] != point["timestamp"]
             or any(r["reason"] != "good" for r in window)):
         return {"status": "insufficient"}
+    if any(r.get("delay_s") is None or not 0 <= r["delay_s"] <= point["max_age_s"]
+           for r in window):
+        return {"status": "timing"}
     stamps = [datetime.fromisoformat(r["stamp"]) for r in window]
     if any(not 0 < (b-a).total_seconds() <= point["max_age_s"]
            for a, b in zip(stamps, stamps[1:])):
@@ -145,9 +164,9 @@ def record_transitions(db, key, points, rows, now):
         current = point_state(point, rows.get(tag), now)
         window = []
         if point.change_limit is not None:
-            cursor = db.execute("""SELECT stamp, value, reason, quality FROM readings
+            cursor = db.execute("""SELECT stamp, value, reason, quality, first_seen FROM readings
                 WHERE revision=? AND tag=? ORDER BY stamp DESC LIMIT 6""", (key, tag))
-            window = [dict(zip(("stamp", "value", "reason", "quality"), r)) for r in cursor][::-1]
+            window = [timed_sample(r) for r in cursor][::-1]
             changes[tag] = methane_change(current, window)
         state = current["reason"]
         if changes.get(tag, {}).get("status") == "review":
@@ -186,6 +205,7 @@ class Collector:
         self.stop = threading.Event()
 
     def poll(self, now=None):
+        fixed_time = now
         now = now or datetime.now(timezone.utc)
         try:
             reg = Register.model_validate_json(read_file(self.folder / "register.json").decode("utf-8-sig"))
@@ -198,7 +218,9 @@ class Collector:
         except (ValueError, OSError, OverflowError):
             return self.fail("register", now)
         try:
-            rows = parse_snapshot(read_file(self.folder / "latest.csv"), points, now)
+            content = read_file(self.folder / "latest.csv")
+            now = fixed_time or datetime.now(timezone.utc)
+            rows = parse_snapshot(content, points, now)
         except OSError:
             return self.fail("offline", now)
         except (ValueError, csv.Error, OverflowError):
@@ -210,6 +232,8 @@ class Collector:
                   revision TEXT, tag TEXT, stamp TEXT, value REAL, unit TEXT,
                   quality TEXT, reason TEXT, PRIMARY KEY(revision, tag, stamp))""")
                 db.execute("BEGIN IMMEDIATE")
+                if "first_seen" not in {r[1] for r in db.execute("PRAGMA table_info(readings)")}:
+                    db.execute("ALTER TABLE readings ADD COLUMN first_seen TEXT")
                 for tag, row in rows.items():
                     args = (key, tag)
                     latest = db.execute("""SELECT stamp,value,unit,quality,reason FROM readings
@@ -218,7 +242,9 @@ class Collector:
                         continue
                     if latest and row[0] <= latest[0]:
                         raise ValueError("rollback or conflicting value")
-                    db.execute("INSERT INTO readings VALUES(?,?,?,?,?,?,?)", (*args, *row))
+                    db.execute("""INSERT INTO readings
+                        (revision,tag,stamp,value,unit,quality,reason,first_seen)
+                        VALUES(?,?,?,?,?,?,?,?)""", (*args, *row, now.isoformat()))
                     db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
                         (SELECT stamp FROM readings WHERE revision=? AND tag=?
                          ORDER BY stamp DESC LIMIT 1 OFFSET 119)""", args + args)
@@ -302,10 +328,11 @@ class Collector:
             try:
                 with closing(sqlite3.connect(self.database, timeout=2)) as db:
                     db.row_factory = sqlite3.Row
-                    history = db.execute("""SELECT stamp,value,quality,reason FROM readings
+                    history = db.execute("""SELECT stamp,value,reason,quality,first_seen FROM readings
                         WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",
                         (key, selected, rows[selected][0] if selected in rows else now.isoformat()))
-                    result["history"] = list(reversed([dict(r) for r in history]))
+                    result["history"] = [timed_sample(r) for r in history][::-1]
+                    result["timing"] = timing_summary(result["history"], current["max_age_s"])
                     result["change"] = methane_change(current, result["history"])
             except sqlite3.Error:
                 return dict(result, status="storage", points=[])

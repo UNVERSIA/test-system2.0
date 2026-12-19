@@ -8,12 +8,13 @@ import {api,identity} from "../../api"
 
 type RecordValue={value:number|null;quality:string;reason:string}
 type Point=RecordValue & {unit_id:string;review:boolean;change_limit:number|null;tag:string;area:string;metric:string;name:string;unit:string;source_unit:string;timestamp:string|null;max_age_s:number;age_s:number|null}
-type History=RecordValue & {stamp:string}
+type History=RecordValue & {stamp:string;first_seen:string|null;delay_s:number|null}
+type Timing={known:number;unknown:number;p95_s:number|null;maximum_s:number|null;late:number}
 type Signoff={action:"ack"|"close";author:string;created:string;note:string}
 type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:string|null;checked:string;
   evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
   change?:{baseline:number;delta:number};samples:History[]}}
-type Snapshot={more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+type Snapshot={timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
 const mode=ref<"list"|"map"|"events"|"brief">("list")
@@ -122,9 +123,26 @@ async function refresh(){
   timer=window.setTimeout(refresh,5000)
 }
 function open(){pending.value=false;cursors.value=[];mode.value="list";selectedEvent.value=undefined;dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
-function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.change=null;void refresh()}
+function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.timing=undefined;snapshot.value.change=null;void refresh()}
 const time=(v?:string|null)=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—'
 const num=(v:number|null)=>v===null?'—':String(Number(v.toPrecision(6)))
+const horizon=ref(300)
+const timely=computed(()=>snapshot.value.history.filter(r=>r.delay_s!=null &&
+  r.delay_s<horizon.value && r.delay_s<=(active.value?.max_age_s??0) && r.reason==='good').length)
+function exportTiming(){
+  const data=snapshot.value,point=active.value
+  if(!data.timing||!point)return
+  const record={schema:'gateway-timing-v1',site:data.site,revision:data.revision,synthetic:data.synthetic,
+    checked:data.checked,tag:point.tag,max_age_s:point.max_age_s,horizon_s:horizon.value,
+    timely:timely.value,summary:data.timing,
+    samples:data.history.map(({stamp,first_seen,delay_s,reason})=>({stamp,first_seen,delay_s,reason}))}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}))
+  const link=document.createElement('a')
+  link.href=url
+  link.download='gateway-timing.json'
+  link.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
 const range=computed(()=>{
   const values=snapshot.value.history.flatMap(r=>r.value===null?[]:[r.value])
   return values.length?[Math.min(...values),Math.max(...values)]:[]
@@ -238,9 +256,30 @@ const series=computed(()=>{
             <strong>甲烷变化核查 · {{snapshot.change?.status==='review'?'达到复核值':snapshot.change?.status==='within'?'未达到复核值':'暂不判断'}}</strong>
             <div v-if="snapshot.change?.baseline!=null">前五次中位数 {{num(snapshot.change.baseline)}}，本次变化 {{num(snapshot.change.delta)}} {{active.unit}}
               <br>{{time(snapshot.change.from)}} 至 {{time(snapshot.change.to)}}</div>
+            <div v-else-if="snapshot.change?.status==='timing'">最近六条含首次读取超时或时间未知的记录，等待新的有效采样。</div>
             <div v-else>需要连续六条有效采样，超时或异常后重新积累。</div>
             <small>台账设定绝对变化 ≥ {{active.change_limit}} {{active.unit}} · 仅提示核查</small>
           </aside>
+          <details class="timing" v-if="snapshot.timing && snapshot.history.length" :key="active.tag">
+            <summary>采集延迟　{{snapshot.timing.p95_s===null?'暂无已知时延':'P95 '+num(snapshot.timing.p95_s)+' 秒'}}　·　超时 {{snapshot.timing.late}} 条</summary>
+            <div class="budget">
+              <label>假设提前量
+                <select v-model.number="horizon"><option v-for="n in [60,300,900,1800]" :key="n" :value="n">{{n/60}} 分钟</option></select>
+              </label>
+              <b>可及时使用 {{timely}} / {{snapshot.history.length}} 条</b>
+            </div>
+            <div class="delays" aria-label="按采样时间排列的首次读取延迟">
+              <i v-for="r in snapshot.history" :key="r.stamp"
+                :style="{height:r.delay_s==null?'100%':Math.max(6,100*r.delay_s/(snapshot.timing.maximum_s||1))+'%'}"
+                :class="{unknown:r.delay_s==null,late:r.delay_s!=null && r.delay_s>active.max_age_s}"
+                :title="time(r.stamp)+' · '+num(r.delay_s)+' 秒'"></i>
+            </div>
+            <p>最长 {{num(snapshot.timing.maximum_s)}} 秒　·　已知 {{snapshot.timing.known}} 条　·　未知 {{snapshot.timing.unknown}} 条</p>
+            <p>从采样到本机首次读到，橙色超时，灰色未知。仅计质量合格、未超时且早于目标时刻的记录。未扣计算与通知用时。</p>
+            <div class="arrivals"><table><thead><tr><th>采样</th><th>首次读取</th><th>秒</th></tr></thead>
+            <tbody><tr v-for="r in snapshot.history.slice().reverse()" :key="r.stamp"><td>{{time(r.stamp)}}</td><td>{{time(r.first_seen)}}</td><td>{{num(r.delay_s)}}</td></tr></tbody></table></div>
+            <button @click="exportTiming">导出时效依据</button>
+          </details>
           <h3>近期采样　<small>本机缓存 · 最多 120 条</small></h3>
           <svg v-if="series.length" viewBox="0 0 580 160" aria-label="测点采样趋势">
             <g fill="#325066" font-size="12" v-if="range.length">
@@ -311,4 +350,32 @@ const series=computed(()=>{
 .review-entry{padding:8px 12px;margin:6px 0;background:#fff;border-left:3px solid #158478;white-space:pre-wrap}
 .evidence form button{background:#0a7069;color:white}
 .evidence form button:disabled{opacity:.6}
+.gateway{border-radius:24px;background:#f5f4ef}
+.gateway header{background:#232630;flex-wrap:wrap}
+.gateway section{border-radius:19px}
+.gateway button{border-radius:18px}
+.inventory button{border:none;background:#f5f6f3;padding:14px}
+.inventory button[aria-pressed=true]{background:#dceae3;box-shadow:none}
+.gateway .timing{margin-top:12px;padding:13px 16px;border-radius:16px;background:#f5f4ef;font-size:13px}
+.timing summary{cursor:pointer;font-weight:600}
+.budget{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.budget select{background:white;border:none;padding:6px;border-radius:10px}
+.delays{display:flex;gap:1px;align-items:end;height:48px}
+.delays i{flex:1;max-width:32px;background:#328577;border-radius:4px 4px 0 0}
+.delays .late{background:#b75322}
+.delays .unknown{background:#adb1b5}
+.arrivals{max-height:112px;overflow:auto;margin-bottom:10px}
+.arrivals table{width:100%;text-align:left;font-size:12px}
+.arrivals th{position:sticky;top:0;background:#f5f4ef}
+.gateway .timing button{background:#242732;color:white}
+@media(max-width:800px){
+  .gateway .columns,.gateway.wide .columns{grid-template-columns:minmax(0,1fr)}
+  .gateway .instrument{margin:0 14px 14px!important}
+  .gateway nav,.toolbar{flex-wrap:wrap}
+  .gateway .inventory{max-height:26vh}
+  .gateway .strip{font-size:12px}
+  .gateway header{padding:14px}
+  .gateway header h2{font-size:17px}
+  .gateway .arrivals table{min-width:420px}
+}
 </style>
