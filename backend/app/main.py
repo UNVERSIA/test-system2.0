@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / "GitHub"
 load_dotenv(ROOT / "backend" / ".env")
 from . import storage
-from .data_ingestion import monitor
+from .data_ingestion import gateway_batch, monitor
 if str(GITHUB) not in sys.path:
     sys.path.insert(0, str(GITHUB))
 
@@ -107,6 +107,19 @@ def monitor_view(tag: str | None = None, pending: bool = False,
     if collector is None:
         return {"status": "disabled", "points": [], "history": []}
     return collector.view(tag, pending=pending, before=before)
+
+
+@app.post("/api/virtual-plant/monitor/archive")
+def freeze_outlet(payload: gateway_batch.Freeze):
+    collector = getattr(app.state, "monitor", None)
+    if not collector:
+        raise HTTPException(409, "网关不可用")
+    try:
+        return gateway_batch.freeze(collector, payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (OSError, monitor.sqlite3.Error) as exc:
+        raise HTTPException(503, "归档存储不可用") from exc
 
 
 @app.post("/api/virtual-plant/monitor/review")

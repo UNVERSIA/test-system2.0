@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from "vue"
+import BatchGas from "./BatchGas.vue"
 import OutletSync,{type OutletAudit} from "./OutletSync.vue"
 import LocalBrief from "../wanzi/LocalBrief.vue"
 import {gatewayBrief} from "../wanzi/brief"
@@ -16,6 +17,7 @@ type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:str
   evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
   change?:{baseline:number;delta:number};samples:History[]}}
 type Snapshot={outlet?:OutletAudit;timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+const archiveBatch=ref<{import_id:string;site:string;original_filename:string;revision:string;source_classification:string}>()
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
 const mode=ref<"list"|"map"|"events"|"brief">("list")
@@ -263,7 +265,7 @@ const series=computed(()=>{
           </aside>
           <OutletSync v-if="snapshot.outlet" :key="(snapshot.revision||'')+active.tag" :audit="snapshot.outlet"
             :site="snapshot.site" :checked="snapshot.checked" :synthetic="snapshot.synthetic" :revision="snapshot.revision"
-            @select="inspectTag" />
+            @select="inspectTag" @archived="archiveBatch=$event" />
           <details class="timing" v-if="snapshot.timing && snapshot.history.length" :key="active.tag">
             <summary>采集延迟　{{snapshot.timing.p95_s===null?'暂无已知时延':'P95 '+num(snapshot.timing.p95_s)+' 秒'}}　·　超时 {{snapshot.timing.late}} 条</summary>
             <div class="budget">
@@ -304,6 +306,7 @@ const series=computed(()=>{
       </div>
     </template>
   </dialog>
+  <BatchGas v-if="archiveBatch" :batch="archiveBatch" @close="archiveBatch=undefined"/>
 </template>
 <style scoped>
 .open-monitor,.gateway button{cursor:pointer;border:1px solid #b8cfd4;border-radius:8px;background:#fff;color:#18475b;padding:9px 13px;font:inherit}

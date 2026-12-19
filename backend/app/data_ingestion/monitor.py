@@ -239,6 +239,7 @@ class Collector:
                 db.execute("BEGIN IMMEDIATE")
                 if "first_seen" not in {r[1] for r in db.execute("PRAGMA table_info(readings)")}:
                     db.execute("ALTER TABLE readings ADD COLUMN first_seen TEXT")
+                bound = {t for outlet in reg.outlets for t in outlet.tags}
                 for tag, row in rows.items():
                     args = (key, tag)
                     latest = db.execute("""SELECT stamp,value,unit,quality,reason FROM readings
@@ -252,7 +253,7 @@ class Collector:
                         VALUES(?,?,?,?,?,?,?,?)""", (*args, *row, now.isoformat()))
                     db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
                         (SELECT stamp FROM readings WHERE revision=? AND tag=?
-                         ORDER BY stamp DESC LIMIT 1 OFFSET 119)""", args + args)
+                         ORDER BY stamp DESC LIMIT 1 OFFSET ?)""", args + args + (2015 if tag in bound else 119,))
                 changes, events = record_transitions(db, key, points, rows, now)
         except ValueError:
             return self.fail("conflict", now)

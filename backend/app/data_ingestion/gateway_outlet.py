@@ -59,15 +59,20 @@ def evaluate_frame(outlet, points, frame):
                 kg_ch4_h=None if issues else gas.mass_rate(values))
 
 
-def audit(db, revision, reg, outlet, snapshot, checked):
+def frame_history(db, revision, reg, outlet, checked, limit):
     points = {p.tag:p for p in reg.points}
     frames = {}
-    for row in db.execute("""SELECT tag,stamp,value,unit,quality,first_seen FROM readings
-            WHERE revision=? AND tag IN (?,?,?,?) AND (first_seen IS NULL OR first_seen<=?)""",
-            (revision, *outlet.tags, checked.isoformat())):
-        frames.setdefault(row["stamp"], {})[row["tag"]] = row
-    history = [dict(stamp=t, **evaluate_frame(outlet, points, frames[t]))
-               for t in sorted(frames)[-120:]]
+    for tag in outlet.tags:
+        for row in db.execute("""SELECT tag,stamp,value,unit,quality,first_seen FROM readings
+                WHERE revision=? AND tag=? AND (first_seen IS NULL OR first_seen<=?)
+                ORDER BY stamp DESC LIMIT ?""", (revision, tag, checked.isoformat(), limit)):
+            frames.setdefault(row["stamp"], {})[tag] = row
+    return [dict(stamp=t, **evaluate_frame(outlet, points, frames[t]))
+            for t in sorted(frames)[-limit:]]
+
+
+def audit(db, revision, reg, outlet, snapshot, checked):
+    history = frame_history(db, revision, reg, outlet, checked, 120)
     inputs = [p for p in snapshot if p["tag"] in outlet.tags]
     times = {p["timestamp"] for p in inputs}
     issues = [p["tag"] + " 当前读数不可用" for p in inputs if p["reason"] != "good"]

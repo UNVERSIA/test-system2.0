@@ -1,11 +1,28 @@
 <script setup lang="ts">
 import {computed,ref} from "vue"
+import {api,identity} from "../../api"
 type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
 export type OutletAudit={location:string;unit_id:string;confirmed:boolean;formula:string
   inputs:Array<{tag:string;name:string;timestamp:string|null;reason:string;value:number|null;unit:string}>
   current:Frame|null;issues:string[];history:Frame[]}
 const props=defineProps<{audit:OutletAudit;site?:string;revision?:string;checked?:string;synthetic?:boolean}>()
-defineEmits<{select:[tag:string]}>()
+type Batch={import_id:string;site:string;original_filename:string;revision:string;source_classification:string}
+const emit=defineEmits<{select:[tag:string];archived:[record:Batch]}>()
+const archiving=ref(false),message=ref(""),limit=ref(288)
+async function archive(){
+  if(archiving.value||!props.revision)return
+  archiving.value=true
+  message.value=""
+  try{
+    const {data}=await api.post<Batch>('/virtual-plant/monitor/archive',{
+      tag:props.audit.inputs[0].tag,revision:props.revision,limit:limit.value})
+    message.value="已保存批次 "+data.import_id.slice(0,8)+"，历史列表刷新后可查看"
+    emit("archived",data)
+  }catch(e:any){
+    const detail=e.response?.data?.detail
+    message.value=typeof detail==="string"?detail:"归档未确认，请刷新历史列表核查"
+  }finally{archiving.value=false}
+}
 const horizon=ref(300)
 const valid=computed(()=>props.audit.history.filter(f=>f.kg_ch4_h!==null))
 const timely=computed(()=>valid.value.filter(f=>f.delay_s!==null && f.delay_s<horizon.value))
@@ -43,6 +60,13 @@ function save(){
     </div>
     <p>按四表出现过的采样时刻对齐。绿色为合格且在目标前到齐。未扣推理和通知时间，不代表全厂排放。</p>
     <button @click="save">导出同步依据</button>　含厂站和仪表数据，仅限授权使用
+    <div class="freeze" v-if="audit.confirmed && (!identity || identity.role==='admin')">
+      <select v-model.number="limit" aria-label="归档时刻上限">
+        <option v-for="n in [288,576,2016]" :key="n" :value="n">最近 {{n}} 个时刻</option>
+      </select>
+      <button :disabled="archiving" @click="archive">{{archiving?'正在核对…':'归档并核算'}}</button>
+      <p role="status">{{message || '按服务端缓存保存，不足上限时按实际数量归档。'}}</p>
+    </div>
   </details>
 </template>
 <style scoped>
@@ -61,4 +85,7 @@ summary{cursor:pointer;font-weight:600}
 .ticks{display:flex;gap:1px;margin-top:10px}
 .ticks i{flex:1;max-width:16px;height:16px;background:#f7be82;border-radius:3px}
 .ticks i.ok{background:#7de0bb}
+.freeze{margin-top:14px;border-top:1px solid #ffffff33;padding-top:14px}
+.freeze button{margin-left:6px;background:#ffe082}
+.freeze p{margin-bottom:0}
 </style>

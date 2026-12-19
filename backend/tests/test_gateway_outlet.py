@@ -69,3 +69,54 @@ def test_cross_binding_rejected(tmp_path, change):
     gw = setup(tmp_path,change)
     gw.units["other"]="另一单元"
     assert sample(gw,1)["status"] == "register"
+
+
+def test_freeze_preserves_invalid_frames_and_recovers_after_restart(tmp_path,monkeypatch):
+    from app.data_ingestion import gateway_batch, provenance, batch_gas
+    for name in ("PROCESSED", "INCOMING", "QUARANTINE"):
+        monkeypatch.setattr(provenance, name, tmp_path / name)
+    gw = setup(tmp_path)
+    for i in range(5):
+        sample(gw,i*300+1,(i*300,)*4,quality="BAD" if i==2 else "GOOD")
+    req = gateway_batch.Freeze(tag="GAS-01", revision=gw.key)
+    now = NOW+timedelta(seconds=1201)
+    record = gateway_batch.freeze(gw,req,now)
+    assert record.record_count == 20 and record.source_classification == "DEIDENTIFIED_DEMO"
+    report = batch_gas.analyze(batch_gas.BatchQuery(import_id=record.import_id,
+        revision=record.revision, unit_id="odor_system", location="出口 A",
+        max_gap_seconds=300,cadence_seconds=300,confirmed_dry_absolute=True))
+    assert report["coverage"] == .5
+    assert report["samples"][2]["kg_ch4_h"] is None
+    assert report["covered_kg_ch4"] == pytest.approx(1.33381/6,rel=1e-4)
+    with pytest.raises(ValueError):
+        gateway_batch.freeze(gw,req,now+timedelta(seconds=16))
+    with pytest.raises(ValueError):
+        gateway_batch.freeze(gw,req.model_copy(update={"revision":"0"*64}),now)
+
+
+def test_long_gateway_batch_feeds_backtest_after_restart(tmp_path, monkeypatch):
+    import sqlite3
+    from app.data_ingestion import gateway_batch, provenance, batch_gas
+    for name in ("PROCESSED", "INCOMING", "QUARANTINE"):
+        monkeypatch.setattr(provenance, name, tmp_path / name)
+    gw = setup(tmp_path)
+    sample(gw,1)
+    with sqlite3.connect(gw.database) as db:
+        rows = db.execute("SELECT * FROM readings").fetchall()
+        for i in range(1,155):
+            t = NOW + timedelta(seconds=i*300)
+            for rev,tag,_,v,u,q,reason,_ in rows:
+                db.execute("INSERT INTO readings VALUES(?,?,?,?,?,?,?,?)",
+                    (rev,tag,t.isoformat(),v,u,q,reason,(t+timedelta(seconds=1)).isoformat()))
+    restarted = create(tmp_path)
+    view = sample(restarted,46501,(46500,)*4)
+    assert len(view["outlet"]["history"]) == 120
+    batch = gateway_batch.freeze(restarted, gateway_batch.Freeze(tag="TG-01",revision=gw.key),
+                                 NOW+timedelta(seconds=46501))
+    assert batch.record_count == 624
+    report = batch_gas.analyze(batch_gas.BatchQuery(import_id=batch.import_id,
+        revision=batch.revision,unit_id="odor_system",location="出口 A",max_gap_seconds=300,
+        cadence_seconds=300,confirmed_dry_absolute=True,backtest=True))
+    assert report["coverage"] == 1
+    assert [r["windows"] for r in report["outlook"]["items"]] == [152,150,147]
+    assert all(r["status"] == "evaluated" for r in report["outlook"]["items"])

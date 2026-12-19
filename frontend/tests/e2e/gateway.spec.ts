@@ -130,7 +130,7 @@ test('网关持续读取、单位换算、异常筛选、冲突和恢复',async(
   expect(readFileSync(path.join(dir,'register.json'),'utf8')).toEqual(before)
 })
 
-test('同出口四表同步、导出与缺报停算',async({page})=>{
+test('同出口四表同步、导出与缺报停算',async({page,request})=>{
   test.setTimeout(100000)
   mkdirSync(dir,{recursive:true})
   const reg=JSON.parse(readFileSync('../data/demo/gateway-outlet.json','utf8'))
@@ -169,4 +169,23 @@ test('同出口四表同步、导出与缺报停算',async({page})=>{
   await expect(panel).toContainText('及时 1 / 1')
   await panel.getByRole('button',{name:/气温/}).click()
   await expect(d.locator('.instrument h2')).toContainText('20 °C')
+  const t=new Date().toISOString()
+  const full=[...rows,'PG-01,'+stamp+',101325,Pa,GOOD'].map(r=>r.replace(stamp,t))
+  write('latest.csv',full.join('\n'))
+  await panel.locator('summary').click()
+  await expect(panel).toContainText('及时 2 / 2',{timeout:20000})
+  await d.screenshot({path:'../work/gateway-batch.png'})
+  const ready=page.waitForResponse(r=>r.url().endsWith('/monitor/archive'))
+  await panel.getByRole('button',{name:'归档并核算'}).click()
+  const batch=await (await ready).json()
+  expect(batch.record_count).toBe(8)
+  try {
+    const dialog=page.getByRole('dialog',{name:'批次甲烷核算'})
+    await dialog.getByLabel(/已核实本时段/).check()
+    await dialog.getByRole('button',{name:'计算覆盖时段总量'}).click()
+    await expect(dialog.getByTestId('gas-result')).toContainText('100.0%')
+    await expect(dialog).toContainText('合成样例')
+  } finally {
+    await request.delete('/api/virtual-plant/ingestion/imports/'+batch.import_id)
+  }
 })
