@@ -64,6 +64,80 @@ def high_values(train, actual, estimates):
     return {"threshold":threshold, "actual_count":sum(y > threshold for y in actual), "counts":counts}
 
 
+def rolling_validation(examples, *, include_rows=True):
+    """Expanding fit, separate selection/calibration, then disjoint test targets.
+
+    Only nonnegative targets. Equal spacing is checked within each lag window
+    upstream. Fold sizes refer to eligible examples, not elapsed wall time.
+    """
+    n = len(examples)
+    result = dict(protocol="expanding-3-v1", nominal=0.90, minimum=140)
+    if n < result["minimum"]:
+        return {**result, "status":"insufficient", "reason":"三轮验证至少需要 140 个合格窗口"}
+    if any(left[0] >= right[0] for left, right in zip(examples, examples[1:])):
+        raise ValueError("滚动验证需要严格递增的目标时间")
+    if any(y < 0 for _, _, y in examples):
+        raise ValueError("该区间方法仅支持非负目标")
+
+    folds, truth, pooled = [], [], {}
+    hits = missed = false = covered = 0
+    upper_hits = upper_false = 0
+    widths = []
+    for k in range(3):
+        a,b,c,d = (n*(pct+15*k)//100 for pct in (30,40,55,70))
+        train, selection, calibration, test = (examples[:a], examples[a:b],
+                                               examples[b:c], examples[c:d])
+        # Both forests fit exclusively on the prefix. All three subsequent
+        # blocks use that same frozen fit and only observed lags.
+        forecasts = predict(train, examples[a:d])
+        selection_mae = {key:score([y for _,_,y in selection], values[:b-a])["mae"]
+                         for key,values in forecasts.items()}
+        selected = min(selection_mae, key=selection_mae.get)
+        errors = sorted(abs(y-p) for (_,_,y),p in zip(calibration,forecasts[selected][b-a:c-a]))
+        rank = (9*(len(errors)+1)+9)//10
+        radius = errors[rank-1]
+        values = {name:preds[c-a:] for name,preds in forecasts.items()}
+        values["selected"] = values[selected]
+        actual = [y for _,_,y in test]
+        high = high_values(train, actual, values)
+        for key,preds in values.items():
+            pooled.setdefault(key,[]).extend(preds)
+        truth.extend(actual)
+        counts = high["counts"]["selected"]
+        hits += counts["hits"]
+        missed += counts["missed"]
+        false += counts["false_positives"]
+        rows = []
+        for i,(stamp,_,y) in enumerate(test):
+            p = values["selected"][i]
+            lower, upper = max(0.,p-radius), p+radius
+            rows.append(dict(timestamp=stamp,actual=y,lower=lower,upper=upper,
+                             **{name:preds[i] for name,preds in values.items()}))
+        # Sensitivity check only. A wide interval may flag nearly every point.
+        upper_check = high_values(train, actual, {"upper":[row["upper"] for row in rows]})["counts"]["upper"]
+        upper_hits += upper_check["hits"]
+        upper_false += upper_check["false_positives"]
+        inside = sum(row["lower"]<=row["actual"]<=row["upper"] for row in rows)
+        covered += inside
+        widths.extend(row["upper"]-row["lower"] for row in rows)
+        fold = dict(train_count=a,selection_count=b-a,calibration_count=c-b,test_count=d-c,
+                    train_end=train[-1][0],selection_end=selection[-1][0],calibration_end=calibration[-1][0],
+                    test_start=test[0][0],test_end=test[-1][0],selection_mae=selection_mae,
+                    selected=selected,rank=rank,radius=radius,covered=inside,coverage=inside/len(test),
+                    high_values=high,upper_check=upper_check,metrics={name:score(actual,preds) for name,preds in values.items()})
+        if include_rows:
+            fold["predictions"]=rows
+        folds.append(fold)
+    return {**result, "status":"evaluated", "folds":folds, "test_count":len(truth),
+            "metrics":{name:score(truth,preds) for name,preds in pooled.items()},
+            "coverage":covered/len(truth), "covered":covered, "mean_width":mean(widths),
+            "upper_check":{"hits":upper_hits, "missed":hits+missed-upper_hits,
+                           "false_positives":upper_false,
+                           "recall":upper_hits/(hits+missed) if hits+missed else None},
+            "hits":hits, "missed":missed, "false_positives":false,
+            "recall":hits/(hits+missed) if hits+missed else None}
+
+
 def evaluate(samples, cadence):
     examples = []
     for i in range(4, len(samples)):
@@ -87,7 +161,7 @@ def evaluate(samples, cadence):
     return {**result, "status": "evaluated", "seed": SEED, "sklearn": sklearn.__version__,
             "train_count": len(train), "test_count": len(test), "train_end": train[-1][0],
             "test_start": test[0][0], "test_end": test[-1][0], "features": FEATURES,
-            "metrics": metrics, "relative_features": FEATURES[:5],
+            "metrics": metrics, "rolling": rolling_validation(examples), "relative_features": FEATURES[:5],
             "high_values": high_values(train, actual, estimates),
             "relative_better": metrics["relative_forest"]["mae"] < reference,
             "better_than_both": metrics["residual_forest"]["mae"] < reference,

@@ -127,3 +127,45 @@ def test_peak_counts_use_only_training_values():
     assert score["counts"]["model"] == dict(hits=1,missed=1,false_positives=1,recall=.5)
     flat = high_values(train,[9,8],{"model":[10,8]})
     assert flat["counts"]["model"]["recall"] is None
+
+
+def test_expanding_windows_are_causal_disjoint_and_calibrated():
+    from app.data_ingestion.backtest import rolling_validation
+    rows = [(i, [i%6, 1, 2, 3, 4], float(i%9)) for i in range(143)]
+    assert rolling_validation(rows[:139])["status"] == "insufficient"
+    with pytest.raises(ValueError):
+        rolling_validation(rows[::-1])
+    result = rolling_validation(rows)
+    assert result["test_count"] == 143-143*55//100
+    folds = result["folds"]
+    combined = []
+    for f in folds:
+        assert f["train_end"] < f["selection_end"] < f["calibration_end"] < f["test_start"] <= f["test_end"]
+        assert f["rank"] <= f["calibration_count"]
+        assert f["selection_mae"][f["selected"]] == min(f["selection_mae"].values())
+        assert f["covered"] == sum(p["lower"] <= p["actual"] <= p["upper"] for p in f["predictions"])
+        assert f["upper_check"]["missed"] <= f["high_values"]["counts"]["selected"]["missed"]
+        assert all(p["lower"]>=0 and p["selected"]==p[f["selected"]] for p in f["predictions"])
+        combined.extend(f["predictions"])
+    assert [p["timestamp"] for p in combined] == list(range(143*55//100,143))
+    assert result["covered"] == sum(f["covered"] for f in folds)
+    assert result["metrics"]["selected"]["mae"] == pytest.approx(
+        sum(abs(p["actual"]-p["selected"]) for p in combined)/len(combined))
+    # Replace all later targets. Neither the earlier forecasts nor the next
+    # model choice and calibration are allowed to use those outcomes.
+    t = folds[1]["test_start"]
+    changed = [(i,x,999. if i>=t else y) for i,x,y in rows]
+    later = rolling_validation(changed)["folds"]
+    assert later[0] == folds[0]
+    for field in ("selected","selection_mae","radius"):
+        assert later[1][field] == folds[1][field]
+    assert later[1]["high_values"]["threshold"] == folds[1]["high_values"]["threshold"]
+    assert later[1]["metrics"] != folds[1]["metrics"]
+
+
+def test_rolling_zero_series_ties_and_absent_peaks():
+    from app.data_ingestion.backtest import rolling_validation
+    result = rolling_validation([(i,[0.]*5,0.) for i in range(140)])
+    assert result["coverage"] == 1 and result["mean_width"] == 0
+    assert result["recall"] is None and result["upper_check"]["recall"] is None
+    assert all(f["selected"]=="persistence" for f in result["folds"])

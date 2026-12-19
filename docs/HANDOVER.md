@@ -63,3 +63,7 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 ## 烷仔复核交接
 
 [入口和边界](WANZI_REVIEW.md)。在 frontend 运行 npm.cmd test 和 npm.cmd run build。浏览器用例覆盖 gateway.spec.ts、virtual-plant-v2-1、wanzi-floating-assistant 和 migration-parity，网关用例须指定仓库 work/gateway-e2e 合成目录。授权验证在根目录运行 python backend/research/station_check.py，截图已改到 work/station-results。新目录仅用于 Playwright 输出，下次测试会清理。外部 Coze 连接上次返回 402，未再次请求。
+
+## 三轮滚动验证
+
+见 [批次算法及公开复验](BATCH.md)。合成排口 166 个窗口的报告现为三页，第三页展示 75 个测试时刻、每轮误差和高值比较。JSON 中 evaluation.rolling.folds 包含切点、选择段误差、区间半宽、逐时预测和各轮高值阈值。对照公开数据时使用 python -m backend.research.flux_benchmark work/s6jmnhmyzf/flux_data.csv，脚本核对源文件摘要。公开文件未随代码提交。未连接告警硬件。

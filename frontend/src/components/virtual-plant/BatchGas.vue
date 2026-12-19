@@ -5,6 +5,8 @@ import { api } from "../../api";
 type Outlet = {unit_id:string;location:string;count:number};
 import {fmt,names,type Report} from "./outletReport"
 import ReportSheet from "./ReportSheet.vue"
+import RollingReport from "./RollingReport.vue"
+import rollingCss from "./rolling.css?raw"
 import css from "./report.css?raw"
 const sheet=ref<InstanceType<typeof ReportSheet>>()
 const preview=ref<HTMLDialogElement>()
@@ -22,7 +24,7 @@ function prepare(){
   policy.content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
   doc.head.append(policy)
   const style=doc.createElement("style")
-  style.textContent=css
+  style.textContent=css+"\n"+rollingCss
   doc.head.append(style)
   doc.body.append(sheet.value.$el.cloneNode(true))
   html.value="<!doctype html>"+doc.documentElement.outerHTML
@@ -186,6 +188,11 @@ function download(){
             <p>高值按超过训练段第 90 百分位 {{fmt(report.evaluation.high_values.threshold)}} kg CH₄/h 统计。测试段有 {{ report.evaluation.high_values.actual_count }} 个高值时刻，不能用作安全阈值。</p>
             <p>本段随机森林的平均绝对误差{{ report.evaluation.better_than_both?'低于两种基线':'未同时低于两种基线' }}。相对变化森林{{ report.evaluation.relative_better?'低于两种基线':'未同时低于两种基线' }}。目标是公式估算流率，单位 kg CH₄/h。不能据此判定现场精度。</p>
           </template>
+        </section>
+        <section class="model" v-if="report.evaluation?.rolling">
+          <h3>滚动验证与误差区间</h3>
+          <RollingReport v-if="report.evaluation.rolling.status==='evaluated'" :r="report.evaluation.rolling" :cadence="report.evaluation.cadence_seconds"/>
+          <p v-else>{{report.evaluation.rolling.reason}}</p>
         </section>
         <div class="controls"><h3>逐时刻明细</h3><label class="check"><input v-model="gapsOnly" type="checkbox"/>只看异常与断档</label><button @click="download">导出核算与回测 JSON</button></div>
         <small>区间累计量归到右端时刻。导出含批次标识、原始读数及源行，请在本地保管。</small>

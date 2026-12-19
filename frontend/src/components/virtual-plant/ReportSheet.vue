@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import RollingReport from "./RollingReport.vue"
 import {computed} from "vue"
 import {fmt,names,type Report} from "./outletReport"
 const props=defineProps<{r:Report;filename:string}>()
 const evaluation=computed(()=>props.r.evaluation)
+const rolling=computed(()=>evaluation.value?.rolling?.status==='evaluated'?evaluation.value.rolling:null)
 const sample=computed(()=>props.r.source_classification==='DEIDENTIFIED_DEMO'?'合成样例':'未核实上传')
 const confirmed=computed(()=>props.r.parameters.confirmed_dry_absolute)
 const stamp=(s:string)=>new Date(s).toISOString().slice(0,19).replace('T',' ')
@@ -129,7 +131,14 @@ const worst=computed(()=>{
       </table>
       <p>用连续四步观测预测下一步，按时间先后切分。橙色底纹表示无连续测试窗口。训练截止 {{stamp(evaluation.train_end)}} UTC。scikit-learn {{evaluation.sklearn}}，随机种子 {{evaluation.seed}}。</p>
     </template>
-    <footer><span>{{r.formula}} · {{r.algorithm}}<br>生成时间 {{stamp(r.generated_at)}} UTC</span><b>{{i+1}}　/　{{plots.length}}</b></footer>
+    <footer><span>{{r.formula}} · {{r.algorithm}}<br>生成时间 {{stamp(r.generated_at)}} UTC</span><b>{{i+1}}　/　{{plots.length+(rolling?1:0)}}</b></footer>
+  </article>
+  <article v-if="rolling&&evaluation">
+    <header><div>寻清问碳　 /　 时间验证</div><div>{{sample}}　·　{{r.parameters.import_id.slice(0,8)}}</div></header>
+    <h1>滚动验证与误差区间</h1>
+    <p>{{r.site}}　 /　 {{r.parameters.unit_id}}　 /　 出口 {{r.parameters.location}}　·　步长 {{evaluation.cadence_seconds}} 秒</p>
+    <RollingReport :r="rolling" :cadence="evaluation.cadence_seconds"/>
+    <footer><span>{{rolling.protocol}} · {{r.algorithm}}<br>生成时间 {{stamp(r.generated_at)}} UTC</span><b>3　/　3</b></footer>
   </article>
 </main>
 </template>

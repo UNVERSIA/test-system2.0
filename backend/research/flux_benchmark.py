@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import sklearn
-from backend.app.data_ingestion.backtest import predict, score, SEED
+from backend.app.data_ingestion.backtest import predict, score, SEED, rolling_validation
 
 HASH = "611f7c6fefdbbb5f8d472da5ba27bb5e0b2d24dd834e191bf008c840619bdfab"
 
@@ -52,6 +52,7 @@ def run(path):
         other = next(key for key in examples if key != site)
         result["sites"][site] = {
             "measurements":len(measurements[site]), "windows":len(ordered),
+            "rolling":rolling_validation([(ts.isoformat(),x,y) for ts,x,y in ordered],include_rows=False),
             "time_holdout":assess(ordered[:cut],ordered[cut:]),
             "spatial_only_train_site":other,
             "spatial_only":assess(examples[other],ordered),
