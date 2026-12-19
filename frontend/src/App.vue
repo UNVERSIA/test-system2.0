@@ -190,7 +190,7 @@ const icons=[
             <div class="status-item">
               Coze <b>{{ cozeLabel }}</b>
             </div>
-            <div class="status-item source">
+            <div v-if="route.path!=='/assistant'" class="status-item source">
               数据源 <b>{{ dataSource }}</b>
             </div>
           </template>

@@ -94,6 +94,7 @@ test('烷仔模型、真实配置提示、对话导出与闯关解锁', async ({
   expect(health.coze_configured,'此用例需要未配置外部助手的独立测试服务').toBe(false)
   await page.goto('/assistant')
   await expect(page.getByTestId('assistant-wanzi-model').locator('.wanzi-pet-container')).toHaveAttribute('data-model-loaded', 'true', { timeout: 30000 })
+  await page.getByRole('button',{name:'外部对话 · Coze'}).click()
   await page.getByRole('button', { name: '测试 Coze 连接' }).click()
   await expect(page.locator('.tool-status')).toContainText('尚未配置')
   await page.getByLabel('数字人问题').fill('甲烷排放如何计算？')

@@ -59,3 +59,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 见 [工艺运行总览](FLOW_MONITOR.md)。从三维的甲烷异常告警进入总览，检查厌氧池、膜池污泥回流、好氧池三维定位。用排口回放样例检查气相双测点与沿用标记。布局与图标是示意，真实厂区需按图纸校对管线。前端运行 npm.cmd run test:e2e -- virtual-plant-v1 virtual-plant-v2-1，截图在 test-results/virtual-plant 下的 flow 文件中。
 
 Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已启用外部助手，旧版未配置提示用例会在健康检查处停止，避免向外部服务发送测试请求。隔离测试通过不表示外部服务可用。
+
+## 烷仔复核交接
+
+[入口和边界](WANZI_REVIEW.md)。在 frontend 运行 npm.cmd test 和 npm.cmd run build。浏览器用例覆盖 gateway.spec.ts、virtual-plant-v2-1、wanzi-floating-assistant 和 migration-parity，网关用例须指定仓库 work/gateway-e2e 合成目录。授权验证在根目录运行 python backend/research/station_check.py，截图已改到 work/station-results。新目录仅用于 Playwright 输出，下次测试会清理。外部 Coze 连接上次返回 402，未再次请求。

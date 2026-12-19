@@ -1,9 +1,48 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, watch, onMounted } from 'vue'
 import { api } from '../api'
 import WanziPet from '../components/wanzi/WanziPet.vue'
 import { useWanziStore } from '../stores/wanzi'
 
+import {useRouter} from 'vue-router'
+import {useVirtualPlantStore,type PlantState} from '../stores/virtualPlant'
+import LocalBrief from '../components/wanzi/LocalBrief.vue'
+import {plantBrief,type Brief,type Evidence} from '../components/wanzi/brief'
+
+const plant=useVirtualPlantStore(),router=useRouter()
+const local=ref(true),busy=ref(false),brief=ref<Brief|null>(null),notice=ref('')
+let replaySession:string|undefined
+async function refresh(){
+  if(busy.value)return
+  brief.value=null
+  busy.value=true
+  notice.value=''
+  try{
+    const {data}=await api.get<PlantState>('/virtual-plant/state',{timeout:8000})
+    replaySession=data.replay?.session_id
+    brief.value=plantBrief(data)
+    if(!brief.value)notice.value='当前数据模式无法复核，请检查回放时间或前往只读网关。'
+  }catch{notice.value='未能读取水厂快照，请检查连接后刷新。'}
+  finally{busy.value=false}
+}
+async function locate(e:Evidence){
+  if(busy.value)return
+  busy.value=true
+  try{
+    await plant.initialize()
+    const latest=plant.state&&plantBrief(plant.state)
+    if(!latest||plant.state?.replay?.session_id!==replaySession||JSON.stringify(latest)!==JSON.stringify(brief.value)){
+      replaySession=plant.state?.replay?.session_id
+      brief.value=latest
+      notice.value='数据已变化，请复核新快照后重新定位。'
+      return
+    }
+    plant.locate(e.unitId,e.sensorId)
+    await router.push('/3d')
+  }catch{brief.value=null;notice.value='无法核对当前帧，请刷新。'}
+  finally{busy.value=false}
+}
+onMounted(refresh)
 const store = useWanziStore()
 const composer = ref('')
 const chatList = ref<HTMLElement | null>(null)
@@ -54,19 +93,27 @@ watch(() => store.messages.length, async () => {
   <section class="page assistant-workspace">
     <header class="parity-heading">
       <div><span class="section-kicker">数字孪生 · 智能交互</span><h2>污水处理智能助手</h2></div>
-      <span class="data-badge">本地 3D 模型 · Coze 真实接口</span>
+      <div class="mode-choice">
+        <button :aria-pressed="local" @click="local=true;refresh()">本地复核</button>
+        <button :aria-pressed="!local" @click="local=false">外部对话 · Coze</button>
+      </div>
     </header>
-    <div class="assistant-layout">
+    <div class="assistant-layout" :class="{local}">
       <article class="assistant-character panel">
         <div class="assistant-model" data-testid="assistant-wanzi-model">
           <WanziPet />
         </div>
         <div class="assistant-identity"><strong>烷仔</strong><span>污水处理数字人助手</span></div>
-        <p>{{ store.greeting }}</p>
+        <p>{{ local?'我可以帮你核对当前告警、甲烷读数和采样时间。':store.greeting }}</p>
         <small>拖动模型可旋转，单击模型可播放招呼动作。</small>
       </article>
-      <article class="assistant-dialog panel">
-        <div class="assistant-dialog-heading"><div><h3>与烷仔对话</h3><p>回答由 Coze 智能体提供；未配置时会明确提示。</p></div><span class="online-dot" /></div>
+      <article v-if="local" class="review panel">
+        <div class="review-tools"><b>仿真与回放快照</b><button :disabled="busy" @click="refresh">{{busy?'正在核对…':'刷新快照'}}</button></div>
+        <p v-if="notice" role="status">{{notice}}</p>
+        <LocalBrief v-if="brief" :data="brief" @locate="locate"/>
+      </article>
+      <article v-else class="assistant-dialog panel">
+        <div class="assistant-dialog-heading"><div><h3>与烷仔对话</h3><p>发送后问题将交给外部智能体，请勿输入厂站敏感信息。</p></div><span class="online-dot" /></div>
         <div class="quick-questions" aria-label="快捷问题">
           <button v-for="question in questions" :key="question" :disabled="store.sending" @click="send(question)">{{ question }}</button>
         </div>
@@ -82,13 +129,13 @@ watch(() => store.messages.length, async () => {
           <button type="submit" :disabled="store.sending || !composer.trim()">{{ store.sending ? '发送中' : '发送' }}</button>
         </form>
       </article>
-      <aside class="assistant-tools panel">
+      <aside v-if="!local" class="assistant-tools panel">
         <h3>助手设置</h3>
         <button @click="testConnection" :disabled="testing">{{ testing ? '测试中…' : '测试 Coze 连接' }}</button>
         <button @click="exportHistory" :disabled="!store.messages.length">导出历史对话（JSON）</button>
         <button class="danger-outline" @click="confirmClear = true" :disabled="!store.messages.length">清空当前对话</button>
         <p v-if="testStatus" class="tool-status">{{ testStatus }}</p>
-        <div class="assistant-privacy"><strong>连接说明</strong><p>模型和图片均从本地加载。对话内容只保存在当前浏览器与原后端会话中，不会伪造智能体回答。</p></div>
+        <div class="assistant-privacy"><strong>连接说明</strong><p>外部对话通过后端发送给 Coze。切换模式不会自动附带本地复核数据。</p></div>
       </aside>
     </div>
     <div v-if="confirmClear" class="modal-backdrop" @click.self="confirmClear = false">
@@ -99,3 +146,15 @@ watch(() => store.messages.length, async () => {
     </div>
   </section>
 </template>
+<style scoped>
+.mode-choice,.review-tools{display:flex;gap:8px;align-items:center}
+.review-tools{justify-content:space-between;margin-bottom:14px}
+.mode-choice button,.review-tools button{border:1px solid #c6dce2;color:#155569;background:white;border-radius:8px;padding:9px 13px;cursor:pointer}
+.mode-choice [aria-pressed=true]{color:white;background:#076d69}
+.assistant-layout.local{display:grid;grid-template-columns:minmax(240px,26%) minmax(0,1fr);align-items:start}
+.review{padding:18px;min-width:0}
+@media(max-width:900px){.assistant-layout.local{grid-template-columns:1fr}.local .assistant-character{display:none}}
+@media(min-width:901px){
+:global(.app-shell:has(.assistant-workspace) .wanzi-stage-orb){scale:.6;left:40px!important;top:auto!important;bottom:-28px!important}
+}
+</style>

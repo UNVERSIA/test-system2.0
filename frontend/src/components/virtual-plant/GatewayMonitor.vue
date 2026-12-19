@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from "vue"
+import LocalBrief from "../wanzi/LocalBrief.vue"
+import {gatewayBrief} from "../wanzi/brief"
 import VirtualPlantScene from "./VirtualPlantScene.vue"
 import {useVirtualPlantStore} from "../../stores/virtualPlant"
 import {api,identity} from "../../api"
@@ -14,7 +16,7 @@ type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:str
 type Snapshot={more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
-const mode=ref<"list"|"map"|"events">("list")
+const mode=ref<"list"|"map"|"events"|"brief">("list")
 const pending=ref(false), cursors=ref<number[]>([])
 function pageEvents(direction:number){
   const events=snapshot.value.events
@@ -47,6 +49,11 @@ async function review(){
 const dialog=ref<HTMLDialogElement>()
 const snapshot=ref<Snapshot>({status:'starting',points:[],history:[]})
 const tag=ref(''),filter=ref(''),issues=ref(false)
+const brief=computed(()=>mode.value==="brief"?gatewayBrief(snapshot.value):null)
+function inspectTag(id:string){
+  const point=snapshot.value.points.find(p=>p.tag===id)
+  if(point)select(point)
+}
 const active=computed(()=>snapshot.value.points.find(p=>p.tag===tag.value))
 const needsReview=(p:Point)=>p.review||p.reason!=="good"
 const count=computed(()=>snapshot.value.points.filter(needsReview).length)
@@ -150,9 +157,14 @@ const series=computed(()=>{
         <button :aria-pressed="mode==='list'" @click="mode='list'">全部测点</button>
         <button :aria-pressed="mode==='map'" @click="mode='map'">三维定位</button>
         <button :aria-pressed="mode==='events'" @click="mode='events'">事件记录</button>
+        <button :aria-pressed="mode==='brief'" @click="mode='brief'">烷仔复核</button>
       </nav>
       <div class="columns">
-        <section v-if="mode==='map'" class="map-panel">
+        <section v-if="mode==='brief'">
+          <LocalBrief v-if="brief" :key="snapshot.revision" :data="brief" :active="tag" @locate="inspectTag($event.tag)"/>
+          <p v-else>缺少可复核的采集快照</p>
+        </section>
+        <section v-else-if="mode==='map'" class="map-panel">
           <div class="toolbar">
             <span>示意布置 · 仅标注接入单元</span>
             <button @click="scene?.resetView()">全厂</button>
