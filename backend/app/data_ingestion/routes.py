@@ -16,7 +16,7 @@ from .schemas import (
     SheetsResponse, StandardizeResponse,
 )
 from .service import ingestion_service
-from . import archive
+from . import archive, batch_gas
 from .schemas import StandardizeRequest
 from .gas import GasRequest, preview as gas_preview
 
@@ -43,6 +43,14 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
             raise HTTPException(422, str(exc)) from exc
         finally:
             await file.close()
+
+    @router.get("/archive/{import_id}/gas-outlets")
+    def gas_outlets(import_id: str, revision: str):
+        return _call(lambda: batch_gas.options(import_id, revision))
+
+    @router.post("/archive/gas-report")
+    def gas_report(payload: batch_gas.BatchQuery):
+        return _call(lambda: batch_gas.analyze(payload))
 
     @router.get("/archive")
     def archive_list(site: str | None = None):

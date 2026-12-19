@@ -62,6 +62,13 @@ def check(rows: list[NormalizedRecord], location: str):
     return errors, values
 
 
+def mass_rate(values: dict[str, float]) -> float:
+    """Dry outlet, absolute kPa and actual cubic metres per hour."""
+    return (values["ch4_concentration"] / 100 * values["gas_flow"]
+                * values["gas_pressure"] * 1000 * 0.0160425
+                / (8.314462618 * (values["gas_temperature"] + 273.15)))
+
+
 def preview(engine, query: GasRequest):
     if not engine or engine.session_id != query.session_id:
         raise ValueError("请重新打开上传回放")
@@ -74,9 +81,7 @@ def preview(engine, query: GasRequest):
     errors, values = check(rows, query.location)
     rate = None
     if not errors and query.confirmed_dry_absolute:
-        rate = (values["ch4_concentration"] / 100 * values["gas_flow"]
-                * values["gas_pressure"] * 1000 * 0.0160425
-                / (8.314462618 * (values["gas_temperature"] + 273.15)))
+        rate = mass_rate(values)
     return {
         **query.model_dump(), "import_id": engine.import_id, "formula": VERSION,
         "issues": errors, "inputs": values, "kg_ch4_h": rate,

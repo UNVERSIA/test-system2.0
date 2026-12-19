@@ -21,3 +21,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 测点与视图
 
 [档案使用、接口及显示范围](POINTS.md)。三维与二维使用相同的 Pinia 选中状态。PointBook.vue 提供查找、记录核对和定位，PointHistory.vue 读取独立测点真实采样时间，ProcessEditor.vue 展示只读回放属性，VirtualPlantScene.vue 按工艺单元布局模型和测点。原始记录索引位于 ReplayEngine，按点位取有序切片，回放范围变化会更换会话。正式仪表标定与资产登记仍需设计。
+
+## 单排口归档分析与回测
+
+见 [核算、测试样本和公开数据验证](BATCH.md)。后端 40 项通过。待做大文件分段返回和独立现场验证。

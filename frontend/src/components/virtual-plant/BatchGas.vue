@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { api } from "../../api";
+
+type Outlet = {unit_id:string;location:string;count:number};
+type Sample = {timestamp:string;kg_ch4_h:number|null;interval_kg:number|null;issues:string[];
+  seconds:number;included:boolean;excluded:string|null;sources:{row:number}[]};
+type Metric = {mae:number;rmse:number;bias:number};
+type Report = {site:string;source_classification:string;grade:string;quarantined_rows:number;
+  start:string;end:string;covered_kg_ch4:number|null;coverage:number|null;scope:string;formula:string;
+  covered_seconds:number;duration_seconds:number;excluded_seconds:Record<string,number>;samples:Sample[];
+  valid_points:number;evaluation:null|{status:string;reason?:string;windows:number;train_count:number;
+    test_count:number;train_end:string;test_start:string;test_end:string;metrics:Record<string,Metric>;relative_better:boolean;better_than_both:boolean}};
+const props = defineProps<{batch:{import_id:string;original_filename:string;revision:string|null;site:string;source_classification:string}}>();
+const emit = defineEmits<{close:[]}>();
+const host = ref<HTMLDialogElement>();
+const base = "/virtual-plant/ingestion/archive";
+const outlets = ref<Outlet[]>([]);
+const selected = ref(0);
+const outlet = computed(()=>outlets.value[selected.value]);
+const gap = ref(300), cadence = ref(300);
+const start = ref(""), end = ref("");
+const confirmed = ref(false), test = ref(false), busy = ref(false), error = ref("");
+const report = ref<Report|null>(null);
+const page = ref(0);
+const gapsOnly = ref(false);
+const names: Record<string,string> = {persistence:"上次读数持平",rolling_mean:"前四次均值",residual_forest:"随机森林残差校正",relative_forest:"相对变化森林（探索）"};
+const rows = computed(()=> report.value?.samples.filter(r=>!gapsOnly.value || r.excluded || r.issues.length) || []);
+const visibleRows = computed(()=>rows.value.slice(page.value*25,page.value*25+25));
+const time = (t:string)=>new Date(t).toLocaleString("zh-CN",{hour12:false});
+const fmt = (v:number|null)=>v===null ? "—" : Number(v.toPrecision(6)).toString();
+const duration = (s:number)=>Number((s/60).toFixed(3)) + " 分钟";
+const peakRate = computed(()=>report.value?.samples.reduce((m,r)=>Math.max(m,r.kg_ch4_h??0),0) || 0);
+const marks = computed(()=>{
+  const r=report.value;
+  if (!r || !r.duration_seconds) return [];
+  const scale=900/(r.duration_seconds*1000);
+  const origin=Date.parse(r.start);
+  const peak=peakRate.value||1;
+  const y=(v:number|null)=>v==null ? 106 : 106-92*v/peak;
+  return r.samples.slice(1).map((row,i)=>({
+    x1:(Date.parse(r.samples[i].timestamp)-origin)*scale, x2:(Date.parse(row.timestamp)-origin)*scale,
+    y1:y(r.samples[i].kg_ch4_h),y2:y(row.kg_ch4_h), included:row.included, rate:row.kg_ch4_h,
+    title:time(row.timestamp)+" · "+(row.excluded||fmt(row.kg_ch4_h)+" kg CH₄/h")
+  }));
+});
+watch([selected,gap,cadence,start,end,confirmed,test],()=>{report.value=null;error.value="";page.value=0;});
+watch([selected,start,end],()=>confirmed.value=false);
+watch(confirmed,v=>{if(!v)test.value=false;});
+watch(gapsOnly,()=>page.value=0);
+onMounted(async()=>{
+  host.value?.showModal();
+  busy.value=true;
+  try{
+    const {data}=await api.get(base+"/"+props.batch.import_id+"/gas-outlets",{params:{revision:props.batch.revision}});
+    outlets.value=data.outlets;
+    if(!outlets.value.length) error.value="此批次没有气相甲烷浓度，请核对导入字段。";
+  }catch(e:any){ error.value=e.response?.data?.detail||"批次读取失败"; }
+  finally{busy.value=false;}
+});
+async function run(){
+  busy.value=true; report.value=null;error.value="";page.value=0;gapsOnly.value=false;
+  try{
+    const {data}=await api.post<Report>(base+"/gas-report",{
+      import_id:props.batch.import_id,revision:props.batch.revision,unit_id:outlet.value.unit_id,
+      location:outlet.value.location,max_gap_seconds:gap.value,cadence_seconds:cadence.value,
+      confirmed_dry_absolute:confirmed.value,backtest:test.value,
+      start:start.value?new Date(start.value).toISOString():null,end:end.value?new Date(end.value).toISOString():null
+    });
+    report.value=data;
+  }catch(e:any){const detail=e.response?.data?.detail; error.value=typeof detail==="string"?detail:"检查时间范围和间隔后重试";}
+  finally{busy.value=false;}
+}
+function download(){
+  const link=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report.value,null,2)],{type:"application/json"}));
+  link.href=url; link.download="CH4-"+props.batch.import_id.slice(0,8)+".json"; link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <dialog ref="host" aria-label="批次甲烷核算" @close="emit('close')">
+      <header>
+        <div><small>{{ batch.site }} · {{ batch.original_filename }} · {{ batch.source_classification==='DEIDENTIFIED_DEMO'?'合成样例':'未核实上传' }}</small>
+          <h2>单出口甲烷核算与回测</h2></div>
+        <button @click="host?.close()">关闭</button>
+      </header>
+      <form v-if="outlet" @submit.prevent="run">
+        <fieldset :disabled="busy">
+          <div class="fields">
+            <label>工艺单元 / 出口<select v-model="selected"><option v-for="(o,i) in outlets" :key="i" :value="i">{{ o.unit_id }} / {{ o.location || '未绑定' }} · {{ o.count }} 条</option></select></label>
+            <label>起始时间<input v-model="start" type="datetime-local" step="1"/></label>
+            <label>结束时间<input v-model="end" type="datetime-local" step="1"/></label>
+            <label>最大间隔（秒）<input v-model.number="gap" type="number" min="1" max="86400" required /></label>
+          </div>
+          <small>按本机时区填写，留空取批次首尾。仅累加相邻合格读数间的时段，最大间隔需按采样计划设定。</small>
+          <p v-if="!outlet.location">请在长表的测点位置列填写出口编号并重新导入。</p>
+          <label class="check"><input type="checkbox" v-model="confirmed"/>已核实本时段为同一密闭出口、干基浓度、干气工况流量与绝压，适用理想气体近似</label>
+          <div class="controls">
+            <label class="check"><input type="checkbox" v-model="test" :disabled="!confirmed"/>比较 AI 与统计基线</label>
+            <label v-if="test">预测步长（秒） <input v-model.number="cadence" type="number" min="1" :max="gap" required /></label>
+            <button class="primary" :disabled="!outlet.location">{{ confirmed?'计算覆盖时段总量':'仅检查覆盖率' }}</button>
+          </div>
+        </fieldset>
+      </form>
+      <p v-if="busy" role="status">正在核对批次与采样记录…</p>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <section v-if="report" data-testid="gas-result">
+        <div class="cards">
+          <div>有效时段估算 · kg CH₄<b>{{ report.covered_kg_ch4===null?(confirmed?'无法估算':'未确认口径'):fmt(report.covered_kg_ch4) }}</b></div>
+          <div>时间覆盖率<b>{{ report.coverage===null?'无时间跨度':(report.coverage*100).toFixed(1)+'%' }}</b></div>
+          <div>有效时长 / 总时长<b>{{ duration(report.covered_seconds) }} / {{ duration(report.duration_seconds) }}</b></div>
+          <div>合格时刻 / 采样时刻<b>{{ report.valid_points }} / {{ report.samples.length }}</b></div>
+        </div>
+        <p>{{ report.scope }}。批次质量 {{ report.grade }}，隔离 {{ report.quarantined_rows }} 行。</p>
+        <div v-if="marks.length" class="plot">
+          <strong>{{ confirmed?'甲烷流率 · kg CH₄/h':'候选时段' }}</strong>　<span>绿色为有效时段，浅橙色为未覆盖时段</span>
+          <small v-if="confirmed && report.covered_kg_ch4!==null"> · 流率范围 0 至 {{ fmt(peakRate) }} kg/h</small>
+          <svg viewBox="0 0 900 127" role="img" aria-label="实际时间覆盖与甲烷流率">
+            <rect width="900" height="123" fill="#fce7d4"/>
+            <g v-for="(m,i) in marks" :key="i">
+              <title>{{ m.title }}</title>
+              <rect v-if="m.included" :x="m.x1" :width="m.x2-m.x1" height="123" fill="#e1f4f0"/>
+              <line v-if="m.included && m.rate!==null" :x1="m.x1" :y1="m.y1" :x2="m.x2" :y2="m.y2" stroke="#006f68" stroke-width="2"/>
+            </g>
+          </svg>
+          <div class="dates"><span>{{ time(report.start) }}</span><span>{{ time(report.end) }}</span></div>
+        </div>
+        <p v-if="report.coverage!==1" class="warning">未覆盖时段不补零、不外推。<span v-for="(s,k) in report.excluded_seconds" :key="k">{{ k }} {{ duration(s) }}　</span></p>
+        <section v-if="report.evaluation" class="model">
+          <h3>单步回测 · {{ report.evaluation.windows }} 个窗口</h3>
+          <p v-if="report.evaluation.reason">{{ report.evaluation.reason }}</p>
+          <template v-else>
+            <small>按时间先后训练 {{ report.evaluation.train_count }} 个，测试 {{ report.evaluation.test_count }} 个。测试从 {{ time(report.evaluation.test_start) }} 开始。</small>
+            <table><thead><tr><th>方法</th><th>平均绝对误差</th><th>均方根误差</th><th>平均偏差</th></tr></thead>
+              <tbody><tr v-for="(m,key) in report.evaluation.metrics" :key="key">
+                <td>{{ names[key] }}</td><td>{{ fmt(m.mae) }}</td><td>{{ fmt(m.rmse) }}</td><td>{{ fmt(m.bias) }}</td>
+              </tr></tbody>
+            </table>
+            <p>本段随机森林的平均绝对误差{{ report.evaluation.better_than_both?'低于两种基线':'未同时低于两种基线' }}。相对变化森林{{ report.evaluation.relative_better?'低于两种基线':'未同时低于两种基线' }}。目标是公式估算流率，单位 kg CH₄/h。不能据此判定现场精度。</p>
+          </template>
+        </section>
+        <div class="controls"><h3>逐时刻明细</h3><label class="check"><input v-model="gapsOnly" type="checkbox"/>只看异常与断档</label><button @click="download">导出核算与回测 JSON</button></div>
+        <small>区间累计量归到右端时刻。导出含批次标识、原始读数及源行，请在本地保管。</small>
+        <div class="scroll"><table><thead><tr><th>时刻</th><th>流率 kg/h</th><th>区间 kg</th><th>源行</th><th>未计入原因</th></tr></thead>
+          <tbody><tr v-for="r in visibleRows" :key="r.timestamp"><td>{{ time(r.timestamp) }}</td><td>{{ fmt(r.kg_ch4_h) }}</td><td>{{ fmt(r.interval_kg) }}</td><td>{{ r.sources.map(s=>s.row).join(', ') }}</td><td>{{ r.issues.join('、') || r.excluded || (r.seconds ? '—':'首个时刻') }}</td></tr></tbody>
+        </table></div>
+        <footer><small>{{ report.formula }} · 共 {{ rows.length }} 条</small><button :disabled="page===0" @click="page--">上一页</button><button :disabled="(page+1)*25>=rows.length" @click="page++">下一页</button></footer>
+      </section>
+    </dialog>
+  </Teleport>
+</template>
+<style scoped>
+dialog{margin:auto;max-height:91vh;overflow:auto;width:min(1040px,96vw);padding:20px 24px;border:1px solid #c5dcde;border-radius:16px;background:white;color:#193e4e;font-size:14px;line-height:1.5}
+dialog::backdrop{background:#09293380}
+header,.controls,.dates,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+h2,h3,p{margin:5px 0 9px}
+small,.dates,.plot span{font-size:12px;color:#496777}
+button,select,input{font:inherit;color:#173b49;border-radius:6px;background:white;border:1px solid #b5cdd2;padding:7px;min-width:0}
+button{cursor:pointer;padding:7px 12px}
+button:disabled{opacity:.6;cursor:default}
+.primary{color:white;background:#006b63;margin-left:auto}
+fieldset,.model{margin:10px 0;border:1px solid #d6e6e8;background:#f6fafa;padding:14px;border-radius:9px;min-width:0}
+.fields,.cards{display:grid;grid-template-columns:1.25fr 1.1fr 1.1fr .8fr;gap:10px;margin-bottom:8px}
+label{display:grid;gap:4px;align-items:center;font-size:13px}
+.check{display:flex;margin:8px 0}
+.check input{width:16px;height:16px;accent-color:#00776e}
+.cards div{background:#e8f5f4;border-radius:8px;padding:12px;color:#285454;font-size:12px}
+b{display:block;font-size:18px;color:#005c57;font-variant-numeric:tabular-nums}
+.plot{padding:10px;border:1px solid #cce0e4;border-radius:8px}
+svg{display:block;width:100%;margin-top:7px}
+.warning,[role=alert]{color:#80461e;background:#fff3e4;padding:8px;border-radius:6px}
+table{width:100%;border-collapse:collapse;background:white;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px;border-bottom:1px solid #d0e3e7}
+.scroll{overflow:auto;max-height:300px}
+footer{margin-top:12px}
+@media(max-width:900px){.fields,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.scroll table{min-width:660px}}
+</style>

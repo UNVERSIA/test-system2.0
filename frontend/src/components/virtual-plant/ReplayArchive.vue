@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import BatchGas from "./BatchGas.vue";
 import { api } from "../../api";
 import { useVirtualPlantStore } from "../../stores/virtualPlant";
 
@@ -14,6 +15,7 @@ defineProps<{ disabled: boolean }>();
 const router = useRouter();
 const plant = useVirtualPlantStore();
 const batches = ref<Batch[]>([]);
+const analysis = ref<Batch|null>(null);
 const site = ref("");
 const keyword = ref("");
 const pending = ref(false);
@@ -49,11 +51,14 @@ async function openBatch(batch: Batch, resume: boolean) {
     error.value = reason.response?.data?.detail || "打开失败，请检查批次文件";
   } finally { pending.value = false; }
 }
-onMounted(refresh);
+onMounted(async () => {
+  await refresh();
+  if (router.currentRoute.value.hash === "#archive") document.getElementById("archive")?.scrollIntoView();
+});
 </script>
 
 <template>
-  <section class="archive" aria-label="历史批次">
+  <section id="archive" class="archive" aria-label="历史批次">
     <header><h3>历史批次 · {{ matches.length }}</h3>
       <button type="button" :disabled="disabled || pending" @click="refresh">刷新</button>
     </header>
@@ -78,11 +83,13 @@ onMounted(refresh);
           <small v-if="!batch.revision">旧批次未记录衍生文件校验值，重新导入后可保存进度。</small>
         </div>
         <div class="actions">
+          <button v-if="batch.revision" :disabled="pending || disabled" @click="analysis=batch">甲烷核算与回测</button>
           <button v-if="batch.bookmark" class="ingestion-primary" :disabled="pending || disabled" @click="openBatch(batch,true)">继续回放</button>
           <button :disabled="pending || disabled" @click="openBatch(batch,false)">从头回放</button>
         </div>
       </article>
     </div>
+    <BatchGas v-if="analysis" :batch="analysis" @close="analysis=null" />
   </section>
 </template>
 
