@@ -9,9 +9,11 @@ type Key=keyof typeof fields
 type Values=Record<Key,number|""|null>&{source:string}
 type Row=Values&{name:string;start:string;demo_kg?:number|""|null}
 type Vector=Record<keyof typeof objectives,number>
-type Result={name:string;kg:number|null;coverage:number|null;front:boolean;missing:string[];violations:string[];
+type Ledger={sha256:string;boundary:string;count:number;flagged:number;start:string;end:string}
+type Trace={lines:number[];peak_lines:Partial<Record<Key,number>>;sources:string[];values:Record<Key,number|null>}
+type Result={ledger:Trace|null;name:string;kg:number|null;coverage:number|null;front:boolean;missing:string[];violations:string[];
   margins:Partial<Record<Key,number>>;dominated_by:string[];intensity:Vector|null;difference:Vector|null}
-type Output={baseline_complete:boolean;feasible:number;scope:string;results:Result[];provenance:{label:string;site?:string}}
+type Output={baseline_complete:boolean;feasible:number;scope:string;results:Result[];provenance:{ledger?:Ledger;label:string;site?:string}}
 const reference=ref<Reference|undefined>(pendingPeriod.value)
 pendingPeriod.value=undefined
 const busy=ref(false),confirmed=ref(false),minutes=ref(60),error=ref("")
@@ -21,6 +23,41 @@ const limits=ref<Values>(blank())
 const periods=ref<Row[]>([])
 const frontier=computed(()=>result.value?.results.filter(r=>r.front)||[])
 const showForm=ref(true)
+const versions=ref<Ledger[]>([])
+const ledger=ref("")
+const ledgerError=ref("")
+const current=computed(()=>versions.value.find(v=>v.sha256===ledger.value))
+const cfg=reference.value?.parameters
+const ledgerUrl=cfg?"/virtual-plant/ingestion/archive/"+cfg.import_id+"/ledgers?revision="+encodeURIComponent(cfg.revision):""
+watch(ledger,()=>{confirmed.value=false;result.value=null;error.value=""},{flush:"sync"})
+async function ledgers(event?:Event){
+  if(!ledgerUrl||busy.value)return
+  const input=event?.target as HTMLInputElement|undefined
+  const file=input?.files?.[0]
+  if(input)input.value=""
+  busy.value=true
+  ledgerError.value=""
+  try{
+    if(file){
+      confirmed.value=false
+      result.value=null
+      if(file.size>4*1024*1024)throw new Error("文件超过 4 MiB")
+      const form=new FormData()
+      form.append("file",file)
+      const {data}=await api.post<Ledger>(ledgerUrl,form)
+      versions.value=[data,...versions.value.filter(v=>v.sha256!==data.sha256)]
+      ledger.value=data.sha256
+    }else versions.value=(await api.get<Ledger[]>(ledgerUrl)).data
+  }catch(e:any){
+    ledgerError.value=e.response?.data?.detail||e.message||"台账读取失败"
+  }finally{busy.value=false}
+}
+function template(){
+  const header="厂站,处理边界,台账来源,开始时间,结束时间,质量码,水量_m3,电耗_kWh,费用_元,出水COD峰值_mgL,出水氨氮峰值_mgL,出水总氮峰值_mgL,出水总磷峰值_mgL"
+  const a=document.createElement("a")
+  a.href=URL.createObjectURL(new Blob(["\ufeff"+header+"\r\n"],{type:"text/csv"}))
+  a.download="period-ledger.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
 function blank():Values{
   return {source:"",volume:null,energy:null,cost:null,cod:null,nh3:null,tn:null,tp:null}
 }
@@ -63,7 +100,7 @@ async function restore(event:Event){
   result.value=null
   const invalid="文件格式不符，请选择本模块导出的比较 JSON。"
   try{
-    if(file.size>1024*1024)throw new Error(invalid)
+    if(file.size>16*1024*1024)throw new Error(invalid)
     const doc=JSON.parse(await file.text())
     const data=doc.inputs
     if(doc.method!=="period-pareto-v1"||!Array.isArray(data?.periods)||data.periods.length<2||
@@ -88,7 +125,14 @@ async function restore(event:Event){
       return {...clean(r),name:r.name,start:new Date(r.start).toISOString().slice(0,19),
         ...(p?{}:{demo_kg:amount(r.demo_kg)})}
     })
-    limits.value=clean(data.limits)
+    const hash=data.ledger_sha256??""
+    if(typeof hash!=="string"||hash!==(doc.provenance?.ledger?.sha256??"")||hash&&!versions.value.some(v=>v.sha256===hash))
+      throw new Error("请先进入原批次并核实台账版本")
+    if(hash&&next.some((r:Row)=>r.source||Object.keys(fields).some(k=>r[k as Key]!==null)))throw new Error(invalid)
+    const checkedLimits=clean(data.limits)
+    ledgerError.value=""
+    ledger.value=hash
+    limits.value=checkedLimits
     periods.value=next
     minutes.value=data.minutes
     confirmed.value=false
@@ -102,8 +146,8 @@ async function run(){
   busy.value=true;error.value="";result.value=null
   const p=reference.value?.parameters
   const outlet=p?{unit_id:p.unit_id,location:p.location,import_id:p.import_id,revision:p.revision,max_gap_seconds:p.max_gap_seconds}:null
-  const body={outlet,minutes:minutes.value,confirmed:confirmed.value,limits:limits.value,
-    periods:periods.value.map(r=>({...r,start:r.start+"Z"}))}
+  const body={outlet,ledger_sha256:ledger.value||null,minutes:minutes.value,confirmed:confirmed.value,limits:limits.value,
+    periods:periods.value.map(r=>({...(ledger.value?{name:r.name}:r),start:r.start+"Z"}))}
   try{
     const {data}=await api.post<Output>("/virtual-plant/ingestion/archive/compare-periods",
       JSON.parse(JSON.stringify(body,(key,v)=>v===""&&key!=="source"&&key!=="name"?null:v)))
@@ -117,7 +161,7 @@ async function run(){
     error.value=typeof message==="string"?message:"比较失败，请核对工况名称、时段、数值及服务连接。"
   }finally{busy.value=false}
 }
-onMounted(()=>{if(!reference.value)void run()})
+onMounted(()=>{if(!reference.value)void run();else void ledgers()})
 function download(){
   const a=document.createElement("a")
   a.href=URL.createObjectURL(new Blob([JSON.stringify(result.value,null,2)],{type:"application/json"}))
@@ -141,6 +185,21 @@ function download(){
         <button type="button" :disabled="periods.length>=12" @click="add">添加工况</button>
         <button type="button" :disabled="periods.length<=2" @click="periods.pop()">移除末行</button>
       </div>
+      <div v-if="reference" class="ledger">
+        <label>工况来源 <select v-model="ledger" aria-label="选择运行台账">
+          <option value="">手工录入</option>
+          <option v-for="v in versions" :key="v.sha256" :value="v.sha256">{{v.boundary}} · {{v.count}} 段 · {{v.sha256.slice(0,12)}}</option>
+        </select></label>
+        <button type="button" @click="ledgers()">刷新版本</button>
+        <details>
+          <summary>添加运行台账 CSV</summary>
+          <p>文件将随本批次保存。每行填一个时段的增量和出水峰值，不能填累计表底或瞬时流量。时间示例 2026-01-01T00:00:00+08:00，质量码 GOOD、BAD 或 UNCERTAIN。只接受 UTF-8，最大 4 MiB。</p>
+          <button type="button" @click="template">下载空模板</button>
+          <label>保存并关联 <input aria-label="上传运行台账" type="file" accept=".csv" @change="ledgers"></label>
+        </details>
+        <p v-if="ledgerError" role="alert">{{ledgerError}}</p>
+        <p v-if="current">{{current.start}} 至 {{current.end}}　·　异常或缺项 {{current.flagged}} 段　·　仅使用台账数据，手填值暂不参与。</p>
+      </div>
       <p>第一行为约束，水量填下限，其余填上限。各工况填同一时段总水量、总电耗、总运行费与出水峰值（mg/L）。缺项留空，首个工况为基准。时间均为 UTC。</p>
       <div class="inputs">
         <table><thead><tr><th>名称</th><th>开始时间 UTC</th><th v-if="!reference">甲烷 kg</th>
@@ -153,8 +212,10 @@ function download(){
               <td><input :aria-label="'工况名称 '+i" v-model.trim="r.name" maxlength="120" required></td>
               <td><input class="stamp" type="datetime-local" step="1" :aria-label="'时段 '+i" v-model="r.start" required></td>
               <td v-if="!reference"><input type="number" min="0" step="any" :aria-label="r.name+' 甲烷'" v-model.number="r.demo_kg"></td>
+              <td v-if="ledger" colspan="8">按起止时间匹配台账，比较后查看取数依据</td>
+              <template v-else>
               <td v-for="(label,k) in fields" :key="k"><input :aria-label="r.name+' '+label" v-model.number="r[k]" type="number" min="0" step="any"></td>
-              <td><input class="txt" :aria-label="r.name+' 来源'" v-model="r.source" maxlength="120"></td>
+              <td><input class="txt" :aria-label="r.name+' 来源'" v-model="r.source" maxlength="120"></td></template>
             </tr>
           </tbody>
         </table>
@@ -184,6 +245,11 @@ function download(){
     <div v-if="selected" class="why">
       <b>{{selected.name}}　{{[...selected.missing,...selected.violations].join(' · ')||(selected.dominated_by.length?'被 '+selected.dominated_by.join('、')+' 支配':verdict(selected))}}</b>
       <p>{{periods[chosen].start}} UTC　·　甲烷量 {{fmt(selected.kg)}} kg　{{selected.coverage==null?'':'· 覆盖 '+fmt(selected.coverage*100)+'%'}}</p>
+      <details v-if="selected.ledger && result.provenance.ledger" class="ledger">
+        <summary>台账取数依据 · {{result.provenance.ledger.boundary}} · {{selected.ledger.lines.length}} 段</summary>
+        <p>{{selected.ledger.sources.join('、')}}　·　CSV 行 {{selected.ledger.lines.join('、')||'无匹配'}}　·　SHA-256 {{result.provenance.ledger.sha256}}</p>
+        <div class="margins"><div v-for="(label,k) in fields" :key="k">{{label}}<b>{{fmt(selected.ledger.values[k])}}</b><small v-if="selected.ledger.peak_lines[k]">峰值行 {{selected.ledger.peak_lines[k]}}</small></div></div>
+      </details>
       <p v-if="selected.difference">相对基准的强度差　<span v-for="(label,k) in objectives" :key="k">{{label}}　{{signed(selected.difference[k])}}　　 </span></p>
       <p>约束余量为限值减读数，水量为读数减下限。水质单位 mg/L，负数表示越界。</p>
       <div class="margins"><div v-for="(label,k) in fields" :key="k">{{label}} 余量<b :class="{issue:(selected.margins[k]??0)<0}">{{fmt(selected.margins[k])}}</b></div></div>

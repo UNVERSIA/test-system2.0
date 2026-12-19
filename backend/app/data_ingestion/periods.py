@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, StrictBool
 
-from . import batch_gas, gas
+from . import batch_gas, gas, ledger
 
 Amount = Annotated[float, Field(strict=True, ge=0, le=1e10, allow_inf_nan=False)]
 Text = Annotated[str, Field(max_length=120)]
@@ -44,6 +44,7 @@ class Outlet(StrictModel):
 
 class Study(StrictModel):
     outlet: Outlet | None = None
+    ledger_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     confirmed: StrictBool = False
     minutes: int = Field(strict=True, ge=1, le=44640)
     limits: Measures
@@ -71,6 +72,10 @@ def compare(study: Study):
         provenance = {"mode":"archive","site":batch.site,"sha256":batch.sha256,
                       "label":"合成样例" if batch.source_classification=="DEIDENTIFIED_DEMO" else "未核实上传",
                       "formula":gas.VERSION,"integration":"adjacent-trapezoids-v1"}
+    if study.ledger_sha256:
+        if not source or any(p.source or any(getattr(p,k) is not None for k in NAMES) for p in study.periods):
+            raise ValueError("台账模式仅用于归档，不能与手填工况混用")
+        provenance["ledger"], intervals = ledger.load(batch, study.ledger_sha256)
     results, vectors = [], {}
     baseline_points = None
     for i,(p,start) in enumerate(zip(study.periods,starts)):
@@ -79,6 +84,11 @@ def compare(study: Study):
         except OverflowError as exc:
             raise ValueError("时段超出可用时间范围") from exc
         reasons, missing, margins = [], [], {}
+        trace = None
+        if study.ledger_sha256:
+            totals, trace, issues = ledger.aggregate(intervals, start, end)
+            missing.extend(issues)
+            p = p.model_copy(update=dict(totals, source="运行台账"))
         if not study.limits.source:
             missing.append("缺约束来源")
         if not p.source:
@@ -125,7 +135,7 @@ def compare(study: Study):
             if not missing:
                 vectors[i]=vector
         results.append(dict(name=p.name,start=start,end=end,kg=mass,coverage=coverage,points=points,
-                            margins=margins,missing=missing,violations=reasons,intensity=metrics,
+                            ledger=trace,margins=margins,missing=missing,violations=reasons,intensity=metrics,
                             difference=None,dominated_by=[],front=False))
     eligible = [i for i in vectors if not results[i]["violations"]] if 0 in vectors else []
     for i,v in vectors.items():

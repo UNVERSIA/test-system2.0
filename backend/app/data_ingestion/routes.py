@@ -16,7 +16,7 @@ from .schemas import (
     SheetsResponse, StandardizeResponse,
 )
 from .service import ingestion_service
-from . import archive, batch_gas, periods
+from . import archive, batch_gas, periods, ledger
 from .schemas import StandardizeRequest
 from .gas import GasRequest, preview as gas_preview
 
@@ -51,6 +51,15 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
     @router.post("/archive/gas-report")
     def gas_report(payload: batch_gas.BatchQuery):
         return _call(lambda: batch_gas.analyze(payload))
+
+    @router.get("/archive/{import_id}/ledgers")
+    def ledgers(import_id: str, revision: str):
+        return _call(lambda: ledger.attach(import_id, revision))
+
+    @router.post("/archive/{import_id}/ledgers")
+    def add_ledger(import_id: str, revision: str, file: UploadFile = File(...)):
+        raw = file.file.read(ledger.MAX_BYTES + 1)
+        return _call(lambda: ledger.attach(import_id, revision, raw))
 
     @router.post("/archive/compare-periods")
     def compare_periods(payload: periods.Study):

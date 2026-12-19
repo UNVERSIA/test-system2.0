@@ -20,6 +20,7 @@ PATTERNS = [
     rf"incoming/{BATCH}/source\.(csv|xlsx)",
     rf"quarantine/{BATCH}/rows\.(csv|json)",
     rf"processed/{BATCH}/(manifest|mapping|normalized|normalized\.pending|audit|bookmark)\.json",
+    rf"processed/{BATCH}/ledger-{BATCH}-[0-9a-f]{{64}}\.csv",
     rf"processed/{BATCH}/(normalized\.csv|audit\.md|audit\.html)",
     r"mappings/runtime/[\w.-]{1,80}\.json",
 ]
@@ -130,6 +131,9 @@ def summary(files):
         original = files.get(f"incoming/{uid}/{batch.stored_filename}")
         check(original and original.stat().st_size == batch.size_bytes and
               digest(original) == batch.sha256, "原始文件缺失或校验失败")
+        for name, path in files.items():
+            if name.startswith(folder+"ledger-"):
+                check(digest(path) == path.stem.split("-")[-1], "运行台账校验失败")
         report["imports"] += 1
         if batch.status in {"mapped","audited","standardized"}:
             check(load("mapping.json", MappingRequest).import_id == uid, "映射身份不符")
