@@ -113,3 +113,5 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 ## 到数延迟复核交接
 
 新建网关归档后勾选比较 AI，进入预测复核，展开「扣除采集延迟后还剩多久？」。核对 JSON 的 outlook.protocol、各轮 train_ready、test_ready、final.timing 及逐点 remaining_s。打印页列出各提前量及时数及过时数。旧批次不回填时间。合成测试 seed_gateway_batch.py 仅供 gateway.spec.ts 在专用网关目录调用。试点还需记录真实推理结束和通知到达时刻。
+
+按 PILOT_PLAN.md 核对首站资料。只读试预测默认关闭，按 GATEWAY.md 设置周期。检查后台不依赖界面、重启不重复、目标缺报不补零和模型共同核对样本量。未记录未发出次数和通知耗时，尚不能证明覆盖率。

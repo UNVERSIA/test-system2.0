@@ -2,7 +2,12 @@
 import {computed,ref} from "vue"
 import {api,identity} from "../../api"
 type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
-export type OutletAudit={location:string;unit_id:string;confirmed:boolean;formula:string
+type Trial={target:string;issued:string;lead_s:number;status:string;train_count:number
+  estimates:Record<string,number>;result:null|{kg_ch4_h:number|null;issues:string[]}}
+type Shadow={cadence_s:number;trials:Trial[];scored:number;paired:number;paired_mae:Record<string,number>;failed:boolean}
+const methods:Record<string,string>={persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
+const states:Record<string,string>={pending:'等待核对',scored:'已核对',missing:'目标缺报',invalid:'目标无效'}
+export type OutletAudit={shadow?:Shadow;location:string;unit_id:string;confirmed:boolean;formula:string
   inputs:Array<{tag:string;name:string;timestamp:string|null;reason:string;value:number|null;unit:string}>
   current:Frame|null;issues:string[];history:Frame[]}
 const props=defineProps<{audit:OutletAudit;site?:string;revision?:string;checked?:string;synthetic?:boolean}>()
@@ -49,6 +54,26 @@ function save(){
         <small>{{stamp(p.timestamp)}}</small>
       </button>
     </div>
+    <details class="trial" v-if="audit.shadow" data-testid="trial">
+      <summary>只读试预测 · {{audit.shadow.cadence_s}} 秒　已核对 {{audit.shadow.scored}} / {{audit.shadow.trials.length}}</summary>
+      <p v-if="audit.shadow.failed" class="stop">最近一次后台计算异常，请核对运行环境。</p>
+      <p v-if="!audit.shadow.trials.length">等待四次连续有效采样。训练窗口达到 30 个后加入森林对照。</p>
+      <template v-else>
+        <p>最近 100 次以内 · kg CH₄/h · 本机计算完成至目标采样的时间，未计通知耗时。</p>
+        <div class="tags">
+          <div v-for="(value,k) in audit.shadow.trials[0].estimates" :key="k">{{methods[k]}}<b>{{fmt(value)}}</b></div>
+        </div>
+        <p>最近目标 {{stamp(audit.shadow.trials[0].target)}}　{{states[audit.shadow.trials[0].status]}}</p>
+        <p>四种方法共同核对 {{audit.shadow.paired}} 次<span v-for="(v,k) in audit.shadow.paired_mae" :key="k">{{methods[k]}} MAE {{fmt(v)}}</span></p>
+        <div class="ledger">
+          <div v-for="r in audit.shadow.trials" :key="r.target">
+            {{stamp(r.target)}} · 提前 {{fmt(r.lead_s)}} 秒 · {{states[r.status]}}
+            <span v-if="r.result?.kg_ch4_h!=null">核算 {{fmt(r.result.kg_ch4_h)}}</span>
+          </div>
+        </div>
+      </template>
+      <p>只用于对照，未参与报警或控制。导出同步依据包含记录。</p>
+    </details>
     <h4>缓存对齐复核</h4>
     <label>假设提前量 <select v-model.number="horizon">
       <option v-for="n in [60,300,900,1800]" :key="n" :value="n">{{n/60}} 分钟</option>
@@ -88,4 +113,8 @@ summary{cursor:pointer;font-weight:600}
 .freeze{margin-top:14px;border-top:1px solid #ffffff33;padding-top:14px}
 .freeze button{margin-left:6px;background:#ffe082}
 .freeze p{margin-bottom:0}
+.trial{border-block:1px solid #ffffff33;padding:14px 0;margin-top:14px}
+.trial .tags>div{background:#35424b;padding:10px;border-radius:12px}
+.trial .tags b{color:#9fe2c7}
+.ledger{max-height:130px;overflow:auto;font-size:12px;line-height:2}
 </style>

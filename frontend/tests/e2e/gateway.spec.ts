@@ -233,3 +233,40 @@ test('网关归档扣除数据延迟并复核预测',async({page,request})=>{
     await request.delete('/api/virtual-plant/ingestion/imports/'+id)
   }
 })
+
+test('只读试预测先保存再核对目标',async({page})=>{
+  test.setTimeout(140000)
+  mkdirSync(dir,{recursive:true})
+  const reg=JSON.parse(readFileSync('../data/demo/gateway-outlet.json','utf8'))
+  reg.site+=' · '+Date.now()
+  reg.outlets[0].shadow_cadence_s=30
+  function put(file:string,body:string){
+    const dest=path.join(dir,file)
+    writeFileSync(dest+'.tmp',body)
+    renameSync(dest+'.tmp',dest)
+  }
+  put('register.json',JSON.stringify(reg))
+  function publish(ms:number){
+    const t=new Date(ms).toISOString()
+    put('latest.csv',['tag,timestamp,value,unit,quality','GAS-01,'+t+',2000,ppm,GOOD',
+      'QG-01,'+t+',1000,m3/h,GOOD','TG-01,'+t+',20,°C,GOOD','PG-01,'+t+',101325,Pa,GOOD'].join('\n'))
+  }
+  const base=Date.now()
+  for(let i=0;i<=3;i++){
+    publish(base+(i-3)*30000)
+    await page.waitForTimeout(5500)
+  }
+  await page.setViewportSize({width:1440,height:1500})
+  await page.goto('/data-ingestion')
+  await page.getByRole('button',{name:/只读网关监测/}).click()
+  const d=page.getByRole('dialog',{name:'只读网关监测'})
+  await d.getByTestId('outlet-sync').locator(':scope > summary').click({timeout:20000})
+  const trial=d.getByTestId('trial')
+  await trial.locator('summary').click()
+  await expect(trial).toContainText('等待核对',{timeout:15000})
+  await page.waitForTimeout(Math.max(0,base+30100-Date.now()))
+  publish(base+30000)
+  await expect(trial).toContainText('已核对 1 / 2',{timeout:20000})
+  await expect(trial).toContainText('核算 1.33381')
+  await d.screenshot({path:'../work/shadow-trial.png'})
+})

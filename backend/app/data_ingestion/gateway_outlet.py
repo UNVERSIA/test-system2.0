@@ -11,6 +11,7 @@ class Outlet(BaseModel):
     location: str = Field(min_length=1, max_length=96)
     tags: list[str] = Field(min_length=4, max_length=4)
     confirmed_dry_absolute: StrictBool = False
+    shadow_cadence_s: int | None = Field(default=None, ge=10, le=86400, strict=True)
 
 
 def validate_outlets(outlets, points):
@@ -18,6 +19,8 @@ def validate_outlets(outlets, points):
     for outlet in outlets:
         if not set(outlet.tags) <= points.keys() or used.intersection(outlet.tags):
             raise ValueError("Unknown or reused outlet tag")
+        if outlet.shadow_cadence_s and not outlet.confirmed_dry_absolute:
+            raise ValueError("Shadow trial requires a confirmed outlet")
         group = [points[t] for t in outlet.tags]
         if {p.metric for p in group} != set(gas.FIELDS) or len({p.unit_id for p in group}) != 1:
             raise ValueError("One point per required gas metric in a single unit")

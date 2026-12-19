@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..storage import DATA
+from . import shadow
 from .gateway_outlet import Outlet, validate_outlets, audit
 from .units import RULES, convert_value
 
@@ -205,6 +206,8 @@ class Collector:
         self.checked = None
         self.register = None
         self.stop = threading.Event()
+        self.shadow_ready = threading.Event()
+        self.shadow_failed = False
 
     def poll(self, now=None):
         fixed_time = now
@@ -218,7 +221,9 @@ class Collector:
                 raise ValueError
             validate_outlets(reg.outlets, points)
             # Keep the pre-outlet revision for unmodified registers.
-            serialized = reg.model_dump_json(exclude=None if reg.outlets else {"outlets"})
+            exclude = {"outlets":{i:{"shadow_cadence_s"} for i,o in enumerate(reg.outlets)
+                                  if o.shadow_cadence_s is None}} if reg.outlets else {"outlets"}
+            serialized = reg.model_dump_json(exclude=exclude)
             key = hashlib.sha256(serialized.encode()).hexdigest()
         except (ValueError, OSError, OverflowError):
             return self.fail("register", now)
@@ -254,6 +259,7 @@ class Collector:
                     db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
                         (SELECT stamp FROM readings WHERE revision=? AND tag=?
                          ORDER BY stamp DESC LIMIT 1 OFFSET ?)""", args + args + (2015 if tag in bound else 119,))
+                shadow.settle(db,key,reg,now)
                 changes, events = record_transitions(db, key, points, rows, now)
         except ValueError:
             return self.fail("conflict", now)
@@ -263,6 +269,8 @@ class Collector:
             self.register, self.key, self.rows = reg, key, rows
             self.changes, self.events = changes, events
             self.checked, self.error = now, None
+        if any(o.shadow_cadence_s for o in reg.outlets):
+            self.shadow_ready.set()
 
     def fail(self, code, now):
         with self.lock:
@@ -339,6 +347,9 @@ class Collector:
                     outlet = next((o for o in reg.outlets if selected in o.tags), None)
                     if outlet:
                         result["outlet"] = audit(db, key, reg, outlet, result["points"], checked)
+                        if outlet.shadow_cadence_s:
+                            result["outlet"]["shadow"] = dict(shadow.summary(db,key,outlet),
+                                                              failed=self.shadow_failed)
                     history = db.execute("""SELECT stamp,value,reason,quality,first_seen FROM readings
                         WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",
                         (key, selected, rows[selected][0] if selected in rows else now.isoformat()))
@@ -348,6 +359,18 @@ class Collector:
             except sqlite3.Error:
                 return dict(result, status="storage", points=[])
         return dict(result, status="connected", site=reg.site, synthetic=reg.synthetic, revision=key)
+
+    def run_shadow(self):
+        while not self.stop.is_set():
+            if not self.shadow_ready.wait(1):
+                continue
+            self.shadow_ready.clear()
+            try:
+                shadow.issue(self)
+                self.shadow_failed = False
+            except Exception:
+                # A model failure must not interrupt the independent sampler.
+                self.shadow_failed = True
 
     def run(self):
         while not self.stop.is_set():

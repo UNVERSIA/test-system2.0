@@ -75,12 +75,15 @@ async def lifespan(application: FastAPI):
     if collector:
         worker = Thread(target=collector.run, name="gateway-reader", daemon=True)
         worker.start()
+        shadow_worker = Thread(target=collector.run_shadow, name="outlet-shadow", daemon=True)
+        shadow_worker.start()
     try:
         yield
     finally:
         if collector:
             collector.stop.set()
             worker.join(timeout=3)
+            shadow_worker.join(timeout=3)
         application.state.monitor = None
         application.state.access = None
 
