@@ -67,3 +67,7 @@ Playwright 自启服务使用未配置 Coze 的测试环境。若本机 5173 已
 ## 三轮滚动验证
 
 见 [批次算法及公开复验](BATCH.md)。合成排口 166 个窗口的报告现为三页，第三页展示 75 个测试时刻、每轮误差和高值比较。JSON 中 evaluation.rolling.folds 包含切点、选择段误差、区间半宽、逐时预测和各轮高值阈值。对照公开数据时使用 python -m backend.research.flux_benchmark work/s6jmnhmyzf/flux_data.csv，脚本核对源文件摘要。公开文件未随代码提交。未连接告警硬件。
+
+## 历史工况比较验收
+
+见 [历史工况比较](PERIODS.md)。使用排口合成批次，改为 300 秒最大间隔，从首时刻开始比较两个一小时区间。甲烷量与各区间逐条积分交叉核对。运行 python -m pytest backend/tests/test_periods.py -q，前端运行 npm.cmd run test:e2e -- virtual-plant-v2-1 migration-parity。检查材料不足、超限、零可行、基准缺项及重载错出口。真实试点仍须核验出水、水量、成本及电耗台账，当前仅甲烷量自动来自归档。

@@ -1,0 +1,34 @@
+.periods{background:white;border:1px solid #c9dce4;padding:18px;border-radius:14px;color:#1b4155;font-size:14px;min-width:0;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.periods header,.tools,.summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.periods header>div{margin-right:auto}
+.periods h3{font-size:20px;margin:3px 0}
+.periods p{margin:10px 0;font-size:13px}
+.periods .summary{background:#124458;color:white;padding:12px 17px;border-radius:9px;justify-content:space-between}
+.summary b{font-size:17px}
+.periods .summary span{color:#abf4e4;font-weight:bold}
+.periods button{cursor:pointer;font:inherit;background:white;color:#17576a;border:1px solid #bcd4dc;border-radius:7px;padding:6px 11px}
+.periods button.primary,.periods button:not(.line):hover{background:#04776f;color:white}
+.periods button:disabled{opacity:.5;cursor:default}
+.periods fieldset{min-width:0;padding:10px;border:1px solid #cfdfe5;border-radius:8px}
+.inputs,.rows{overflow-x:auto;max-width:100%;margin:10px 0}
+.periods .inputs table{font-size:12px;white-space:nowrap;width:100%;border-collapse:collapse}
+.periods td,.periods th{text-align:left;padding:4px}
+.periods th,.heading{background:#edf5f8}
+.periods input:not([type=checkbox]):not([type=file]){width:74px;background:white;color:#1f4356;border:1px solid #bdd4de;padding:6px;border-radius:4px;font-size:13px}
+.periods input.stamp{width:202px}
+.periods input.txt{width:140px}
+.periods .check{display:flex;align-items:center;gap:6px;margin:10px 0}
+.periods .line{width:100%;color:#224557;min-width:690px;display:grid;grid-template-columns:1fr repeat(3,1.55fr) .85fr;text-align:left;gap:16px;padding:10px 14px;border:0;border-bottom:1px solid #dce9ec;border-radius:0;align-items:center}
+.periods .line[aria-pressed=true],.periods button.line:hover{background:#f0f8f9;box-shadow:inset 4px 0 #09857d}
+.periods .measure{display:flex;gap:9px;align-items:center;font-weight:600;color:#1c4454}
+.measure i{height:9px;background:#e6eff3;display:block;border-radius:4px}
+.measure>i{width:55%}
+.measure i i{background:#0a8c83}
+.measure:nth-child(3) i i{background:#4883b5}
+.measure:nth-child(4) i i{background:#8975b6}
+.periods em{font-style:normal;font-size:13px}
+.periods .issue,.periods [role=alert]{color:#ab4417;font-weight:bold}
+.periods .retained{color:#00766b;font-weight:bold}
+.why{background:#f3f7fa;border-radius:9px;padding:12px 16px}
+.margins{display:grid;grid-template-columns:repeat(auto-fit,minmax(103px,1fr));gap:8px;font-size:12px}
+.margins b{display:block;font-size:16px}

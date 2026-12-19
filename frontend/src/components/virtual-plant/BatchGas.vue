@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import {stagePeriod} from "./periodReference"
 import { api } from "../../api";
 
 type Outlet = {unit_id:string;location:string;count:number};
@@ -134,6 +135,7 @@ function download(){
       <p v-if="error" role="alert">{{ error }}</p>
       <section v-if="report" data-testid="gas-result">
         <div class="controls"><h3>{{confirmed?'出口核算摘要':'覆盖率检查'}}</h3>
+          <button v-if="confirmed" @click="stagePeriod(report);$router.push('/optimization')">比较历史工况</button>
           <button class="primary" @click="prepare">预览与打印报告</button></div>
         <div hidden><ReportSheet ref="sheet" :r="report" :filename="batch.original_filename"/></div>
         <dialog class="print-dialog" ref="preview" aria-label="甲烷报告预览">
