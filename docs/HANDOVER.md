@@ -148,3 +148,7 @@ python backend/research/station_package.py
 交付基准 ab1450c2f5a0。优先处理会影响安装、授权接入、数值正确性、归档恢复和试点验收的问题。新界面和模型研究排在其后。安装后先用 Demo.cmd 走演示，正式站点按 START.md 单独部署。演示端口 8018，正式本机端口 8000，禁止共用数据。开发机可用 work/W03/runtime/Scripts/python.exe -I -B backend/research/check_demo.py work/W03 验证合成服务，随后用 python backend/research/station_check.py --installed work/W03 复核角色和恢复。
 
 backend/tests/shadow_week.py 用模拟时间按小时逐点生成七天合成记录，实际调用四种预测方法，写入 work/shadow-week.json。网关浏览器测试中一项回放该文件，另一项实时读写专用合成网关，校验按期发出、提前量和导出。不要把合成误差用于描述厂站能力。
+
+## 五城验证与首站招募
+
+目前无合作厂及现场数据。先用 [首访单](PILOT.md) 找到真实需求和复核负责人。研究脚本及数据版本见 [五城实验](research/plant_ef.md)，不可将其预测值接入正式报表。
