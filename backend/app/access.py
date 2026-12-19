@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 ROLES = ("viewer", "operator", "admin")
 PREFIX = "/api/access"
 MONITOR = "/api/virtual-plant/monitor"
-READ = {MONITOR, "/api/virtual-plant/config"}
+READ = {MONITOR, MONITOR+"/shift", "/api/virtual-plant/config"}
 IDLE = 1800
 LIFETIME = 28800
 

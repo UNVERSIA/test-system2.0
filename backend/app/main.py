@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / "GitHub"
 load_dotenv(ROOT / "backend" / ".env")
 from . import storage
-from .data_ingestion import gateway_batch, monitor, preflight, shadow_period
+from .data_ingestion import gateway_batch, monitor, preflight, shadow_period, shift
 if str(GITHUB) not in sys.path:
     sys.path.insert(0, str(GITHUB))
 
@@ -152,6 +152,21 @@ def freeze_outlet(payload: gateway_batch.Freeze):
         raise HTTPException(422, str(exc)) from exc
     except (OSError, monitor.sqlite3.Error) as exc:
         raise HTTPException(503, "归档存储不可用") from exc
+
+
+@app.get("/api/virtual-plant/monitor/shift")
+def shift_report(request: Request, start: datetime, revision: str, end: datetime | None = None):
+    if not getattr(request.state, "user", None):
+        raise HTTPException(403, "需要授权值班账号")
+    collector = getattr(app.state, "monitor", None)
+    if not collector:
+        raise HTTPException(409, "网关不可用")
+    try:
+        return shift.report(collector, revision, start, end)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except monitor.sqlite3.Error as exc:
+        raise HTTPException(503, "交接记录不可用") from exc
 
 
 @app.post("/api/virtual-plant/monitor/review")

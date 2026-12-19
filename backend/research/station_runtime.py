@@ -44,7 +44,7 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "verify", "serve", "demo"])
+    parser.add_argument("action", choices=["install", "verify", "serve", "demo", "drill"])
     arg = parser.parse_args().action
     if sys.version_info[:2] != (3,10) or sysconfig.get_platform() != "win-amd64" or sys.implementation.name!="cpython":
         raise SystemExit("Requires Windows x64 CPython 3.10")
@@ -74,9 +74,9 @@ def main():
         return
     if not ready.exists() or ready.read_text("ascii")!=digest(ROOT/"bundle.json"):
         raise SystemExit("No completed installation for this bundle")
-    if arg=="demo":
+    if arg in ("demo","drill"):
         try:
-            run(str(ROOT/"station_demo.py"))
+            run(str(ROOT/"station_demo.py"), *(["--drill"] if arg=="drill" else []))
         except KeyboardInterrupt:
             pass
         return

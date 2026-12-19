@@ -206,3 +206,83 @@ def test_delayed_sample_cannot_seed_methane_review(gateway):
     assert view["change"]["status"] == "timing"
     assert not view["points"][0]["review"]
     assert tick(gateway, csv_row(2000, 30), 30)["change"]["status"] == "review"
+
+def test_shift_boundaries_and_recovery(gateway):
+    from app.data_ingestion.shift import report
+    import sqlite3
+    gateway.site = "示例站"
+    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    end = start + timedelta(minutes=30)
+    def frame(stamp, unit):
+        src = f"CH4,{stamp.isoformat()},100,{unit},GOOD\n"
+        (gateway.folder/"latest.csv").write_text(HEADER+src, "utf8")
+        gateway.poll(stamp)
+    frame(start-timedelta(minutes=1), "%")
+    frame(start, "ppm")
+    frame(end, "%")
+    frame(datetime.now(timezone.utc), "ppm")
+    with sqlite3.connect(gateway.database) as db:
+        event = db.execute("SELECT id FROM events WHERE tag='B'").fetchone()[0]
+        for action, stamp in [("ack", start), ("close", end)]:
+            db.execute("INSERT INTO reviews VALUES(?,?,?,?,?)",
+                       (event, action, "staff", action, stamp.isoformat()))
+    data = report(gateway, gateway.key, start, end)
+    assert data["pending"] == 2 and data["new"] == 0
+    assert data["unresolved_tags"] == 1 and data["closed_active"] == 0
+    b, ch4 = data["items"]
+    assert b["ack_note"] == "ack" and b["close_note"] is None
+    assert ch4["state"] == "unit" and ch4["last_state"] == "good"
+    later = report(gateway, gateway.key, end, end+timedelta(minutes=1))
+    assert later["new"] == 1 and later["closed_active"] == 1
+    assert later["unresolved_tags"] == 2 and later["pending"] == 2
+    assert report(gateway, gateway.key, end+timedelta(seconds=1))["closed_active"] == 1
+    for key, t in [("bad", start), (gateway.key, end), (gateway.key, start.replace(tzinfo=None)),
+                   (gateway.key, start-timedelta(days=1))]:
+        with pytest.raises(ValueError):
+            report(gateway, key, t, end)
+
+
+def test_shift_requires_login():
+    res = TestClient(app).get("/api/virtual-plant/monitor/shift",
+                              params={"start": NOW.isoformat(), "revision": "f"*64})
+    assert res.status_code == 403
+
+def test_synthetic_drill_pauses_outlet_and_recovers(tmp_path):
+    from pathlib import Path
+    from research.station_demo import publish
+    register = Path(__file__).resolve().parents[2]/"data/demo/gateway-outlet.json"
+    (tmp_path/"register.json").write_bytes(register.read_bytes())
+    gw = create(tmp_path)
+    for i, expected in enumerate([{}, {"QG-01":"absent"}, {"GAS-01":"unit"},
+                                  {"TG-01":"quality"}, {"TG-01":"quality"}, {}]):
+        now = NOW + timedelta(seconds=i*15)
+        publish(tmp_path, now, i, drill=True)
+        gw.poll(now)
+        view = gw.view("GAS-01", now)
+        assert {p["tag"]:p["reason"] for p in view["points"] if p["reason"]!="good"} == expected
+        assert (view["outlet"]["current"] is None) == bool(expected)
+    assert len(view["events"]) == 6
+
+def test_shift_includes_events_beyond_page_and_excludes_old_resolved(gateway):
+    import sqlite3
+    from app.data_ingestion.shift import report
+    gateway.site = "示例站"
+    now = datetime.now(timezone.utc)
+    (gateway.folder/"latest.csv").write_text(HEADER+f"CH4,{now.isoformat()},100,ppm,GOOD\n","utf8")
+    gateway.poll(now)
+    old = (now-timedelta(hours=2)).isoformat()
+    with sqlite3.connect(gateway.database) as db:
+        def event(tag, state):
+            return db.execute("INSERT INTO events(revision,tag,checked,state,evidence) VALUES(?,?,?,?,?)",
+                              (gateway.key, tag, old, state, "{}")).lastrowid
+        closed = event("CH4","unit")
+        for action in ("ack", "close"):
+            db.execute("INSERT INTO reviews VALUES(?,?,?,?,?)", (closed,action,"staff","done",old))
+        for _ in range(60):
+            event("CH4","good")
+            event("CH4","quality")
+        event("CH4","good")
+    data = report(gateway, gateway.key, now-timedelta(hours=1))
+    assert data["new"] == 1 and data["pending"] == 61
+    assert data["unresolved_tags"] == 1
+    assert len(data["items"]) == 61 and all(i["id"] != closed for i in data["items"])

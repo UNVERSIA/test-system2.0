@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from "vue"
+import ShiftReport from "./ShiftReport.vue"
 import BatchGas from "./BatchGas.vue"
 import OutletSync,{type OutletAudit} from "./OutletSync.vue"
 import LocalBrief from "../wanzi/LocalBrief.vue"
@@ -214,6 +215,7 @@ const series=computed(()=>{
             </template>
             <small v-else>最近 50 条</small>
           </div>
+          <ShiftReport v-if="identity && snapshot.revision && snapshot.checked" :key="snapshot.revision" :revision="snapshot.revision" :checked="snapshot.checked" :labels="labels" />
           <p>按采集检查时间倒序排列。右侧显示所选位号当前状态。</p>
           <div class="event-list">
             <button v-for="e in snapshot.events" :key="e.id" :aria-pressed="e.id===selectedEvent" @click="showIncident(e)">

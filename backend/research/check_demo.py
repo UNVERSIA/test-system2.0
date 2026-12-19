@@ -16,6 +16,7 @@ import station_demo
 
 original=uvicorn.Server.run
 passed=[]
+drill = '--drill' in sys.argv[2:]
 
 
 def probe(server):
@@ -37,7 +38,24 @@ def probe(server):
             if snapshot["status"]=="connected":
                 break
             time.sleep(.1)
-        assert snapshot["synthetic"] and snapshot["outlet"]["current"]["kg_ch4_h"]>0
+        if drill:
+            observed = set()
+            for _ in range(130):
+                snapshot = app.state.monitor.view("GAS-01")
+                assert snapshot["synthetic"]
+                issues = {(p["tag"], p["reason"]) for p in snapshot["points"] if p["reason"] != "good"}
+                if issues:
+                    assert snapshot["outlet"]["current"] is None
+                    observed.update(issues)
+                elif len(observed) == 3:
+                    assert snapshot["outlet"]["current"]["kg_ch4_h"] > 0
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("Drill did not recover after three distinct faults")
+            assert observed == {("QG-01","absent"), ("GAS-01","unit"), ("TG-01","quality")}
+        else:
+            assert snapshot["synthetic"] and snapshot["outlet"]["current"]["kg_ch4_h"]>0
         passed.append(True)
     finally:
         server.should_exit=True
@@ -54,6 +72,6 @@ if __name__=="__main__":
     uvicorn.Server.run=run
     (root/"work").mkdir(exist_ok=True)
     with redirect_stdout(io.StringIO()):
-        station_demo.main()
+        station_demo.main(drill=drill)
     assert passed
-    print("Local demo verified: protected web UI and synthetic outlet")
+    print("Drill verified: three faults and recovery" if drill else "Local demo verified: protected web UI and synthetic outlet")

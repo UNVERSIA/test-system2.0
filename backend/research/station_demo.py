@@ -14,19 +14,28 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/"backend"))
 
 
-def publish(folder, stamp, i):
+def publish(folder, stamp, i, drill=False):
     ppm = 2700 if i%9==6 else round(1800+150*math.sin(i))
     readings=[("GAS-01",ppm,"ppm"),("QG-01",900+5*(i%7),"m3/h"),
               ("TG-01",21,"°C"),("PG-01",101325,"Pa")]
     rows=["tag,timestamp,value,unit,quality"]
     for tag,value,unit in readings:
-        rows.append(f"{tag},{stamp.isoformat()},{value},{unit},GOOD")
+        quality = "GOOD"
+        if drill:
+            phase = i % 6
+            if phase == 1 and tag == "QG-01":
+                continue
+            if phase == 2 and tag == "GAS-01":
+                value, unit = ppm / 10000, "%"
+            if phase in (3, 4) and tag == "TG-01":
+                quality = "MAINTENANCE"
+        rows.append(f"{tag},{stamp.isoformat()},{value},{unit},{quality}")
     tmp=folder/"feed.tmp"
     tmp.write_text("\n".join(rows),"utf8")
     tmp.replace(folder/"latest.csv")
 
 
-def main():
+def main(drill=False):
     import uvicorn
 
     # Never reuse operator settings or real station data.
@@ -55,10 +64,12 @@ def main():
         server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=8018,access_log=False))
         def tick():
             i=-1
+            sequence=0
             while not stop.is_set():
                 current=int(time.time())//15
                 if current!=i:
-                    publish(folder,datetime.fromtimestamp(current*15,timezone.utc),current)
+                    publish(folder,datetime.fromtimestamp(current*15,timezone.utc),sequence if drill else current,drill)
+                    sequence+=1
                     i=current
                 stop.wait(.5)
         stop=threading.Event()
@@ -78,4 +89,4 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    main("--drill" in sys.argv[1:])

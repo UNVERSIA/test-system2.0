@@ -152,3 +152,19 @@ backend/tests/shadow_week.py 用模拟时间按小时逐点生成七天合成记
 ## 五城验证与首站招募
 
 目前无合作厂及现场数据。先用 [首访单](PILOT.md) 找到真实需求和复核负责人。研究脚本及数据版本见 [五城实验](research/plant_ef.md)，不可将其预测值接入正式报表。
+
+## 2026-12-20 · 班次交接与压缩演练
+
+离线版 62ecc4158d7d。操作见 START.md，访谈见 PILOT.md。演练和普通演示都用 8018，二选一。演练为独立进程，模拟维护使用 MAINTENANCE 质量码，不能自动判定现场故障原因。
+
+GET /api/virtual-plant/monitor/shift 参数为当前台账 revision、带时区的 start、可选 end，返回 shift-v1。必须是已登录的本站用户。观察员可导出，与事件记录的读取范围一致。界面使用北京时间，接口返回 UTC。按检查时间计算左闭右开区间，最长 24 小时。快照包含本班新增、班前未办结、本班办结和此前已经办结但末次状态仍是该事件的异常，忽略结束时刻及之后的处置。未见恢复按测点去重，未办结按事件计数。未见恢复表示最后观测状态异常，采集空档期间真实情况未知。输出超过 5000 条时明确拒绝，不提供截断的交接单。
+
+当前功能可导出记录，不能证明接班人已阅读。真实试点需核对各班次授权、备注保留期限、停采区间和签收责任。修改台账会切换版本，切换前先导出原版本交接单。严禁把无事件等同于无故障。
+
+验证命令（仓库根目录，W05 是本次独立安装路径）：
+
+```powershell
+python -m pytest backend/tests/test_monitor.py backend/tests/test_access.py backend/tests/test_gateway_outlet.py -q
+python backend/research/station_check.py --installed work/W05
+work/W05/runtime/Scripts/python.exe -I -B backend/research/check_demo.py work/W05 --drill
+```

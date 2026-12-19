@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import {readFileSync} from "node:fs"
 import path from 'node:path'
 test.skip(!process.env.STATION_TEST_KEY,'run backend/research/station_check.py')
 test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
@@ -44,6 +45,17 @@ test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
   await page.getByRole('button',{name:'办结事件'}).click()
   await expect(evidence.locator('.review-entry')).toHaveCount(2)
   await page.screenshot({path:'../work/station-results/review.png'})
+  await page.getByText("班次交接单",{exact:true}).click()
+  await page.getByRole("button",{name:"生成交接单"}).click()
+  await expect(page.locator(".shift")).toContainText("已办结仍未见恢复 1 点")
+  await expect(page.locator(".shift")).toContainText("未办结 4")
+  const file=page.waitForEvent("download")
+  await page.getByRole("button",{name:"导出交接单 JSON"}).click()
+  const saved=JSON.parse(readFileSync(await (await file).path(),"utf8"))
+  expect(saved.items).toHaveLength(5)
+  expect(saved.items.find((r:any)=>r.tag==="GAS-01").closed_by).toBe("operator")
+  await page.screenshot({path:"../work/station-results/shift.png"})
+  await page.getByText("班次交接单",{exact:true}).click()
   await page.getByLabel('仅未办结').check()
   await expect(page.locator('.event-list button')).toHaveCount(4)
   await expect(page.locator('.event-list')).not.toContainText('GAS-01')
@@ -51,6 +63,10 @@ test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
   await page.getByRole('button',{name:'退出登录'}).click()
   await signIn('viewer')
   await expect(evidence).toContainText('办结 · operator')
+  await page.getByText("班次交接单",{exact:true}).click()
+  await page.getByRole("button",{name:"生成交接单"}).click()
+  await expect(page.locator(".shift article").first()).toContainText("GAS-01")
+  await page.getByText("班次交接单",{exact:true}).click()
   await page.getByRole('button',{name:/LV-01 · 本批缺报/}).click()
   await expect(page.getByLabel('处置备注')).toHaveCount(0)
   await page.getByRole('button',{name:'烷仔复核'}).click()
