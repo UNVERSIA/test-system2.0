@@ -1,0 +1,120 @@
+import json
+from datetime import datetime, timezone, timedelta
+from fastapi.testclient import TestClient
+import pytest
+from app.main import app
+from app.data_ingestion import monitor
+
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+HEADER = "tag,timestamp,value,unit,quality\n"
+POINT = dict(tag="CH4", name="甲烷", unit_id="odor_system", metric="ch4_concentration",
+             unit="ppm", max_age_s=15)
+
+
+def csv_row(value=100, seconds=0, tag="CH4", unit="ppm", quality="GOOD"):
+    stamp = (NOW + timedelta(seconds=seconds)).isoformat()
+    return f"{tag},{stamp},{value},{unit},{quality}\n"
+
+
+def create(folder):
+    return monitor.Collector(folder, folder/"cache.db", {"odor_system": "除臭系统"})
+
+
+@pytest.fixture
+def gateway(tmp_path):
+    register = dict(site="示例站", synthetic=True, points=[POINT, dict(POINT, tag="B")])
+    (tmp_path/"register.json").write_text(json.dumps(register), "utf8")
+    return create(tmp_path)
+
+
+def tick(gw, rows, second=0):
+    source = gw.folder/"latest.csv"
+    source.write_text(HEADER+rows, "utf8")
+    content = source.read_bytes()
+    now = NOW + timedelta(seconds=second)
+    gw.poll(now)
+    assert source.read_bytes() == content
+    return gw.view("CH4", now)
+
+
+def test_zero_absence_stale_heartbeat_and_restart(gateway):
+    view = tick(gateway, csv_row(0))
+    assert view["points"][0]["value"] == 0
+    assert view["points"][1]["reason"] == "absent"
+    view = tick(gateway, csv_row(0), 16)
+    assert view["points"][0]["reason"] == "stale"
+    assert view["points"][0]["value"] is None
+    assert gateway.view(now=NOW+timedelta(seconds=35))["status"] == "offline"
+    gw = create(gateway.folder)
+    view = tick(gw, csv_row(200, 20), 21)
+    assert view["points"][0]["unit"] == "%vol"
+    assert [x["value"] for x in view["history"]] == [0, .02]
+    (gw.folder/"latest.csv").unlink()
+    gw.poll(NOW)
+    assert gw.view(now=NOW)["status"] == "offline"
+    assert not gw.view(now=NOW)["points"]
+
+
+@pytest.mark.parametrize("args,reason", [
+    (dict(value=""), "missing"), (dict(quality="BAD"), "quality"),
+    (dict(unit="%vol"), "unit"), (dict(value=-1), "invalid"),
+    (dict(value="nan"), "invalid"), (dict(value=1000001), "invalid")
+])
+def test_exclusion(gateway, args, reason):
+    p = tick(gateway, csv_row(**args))["points"][0]
+    assert p["value"] is None and p["reason"] == reason
+
+
+@pytest.mark.parametrize("rows", [
+    csv_row(seconds=1), csv_row().replace("+00:00", ""), csv_row(tag="other"),
+    csv_row()+csv_row(), "", "x,y,z\n"
+])
+def test_fail_closed(gateway, rows):
+    assert tick(gateway, rows)["status"] == "format"
+
+
+def test_atomicity_history_and_revision(gateway):
+    tick(gateway, csv_row()+csv_row(tag="B"))
+    result = tick(gateway, csv_row(200, 1)+csv_row(99, tag="B"), 1)
+    assert result["status"] == "conflict"
+    assert tick(gateway, csv_row(300, 1), 1)["status"] == "connected"
+    assert tick(gateway, csv_row(), 2)["status"] == "conflict"
+    for i in range(2, 124):
+        result = tick(gateway, csv_row(i, i), i)
+    assert len(result["history"]) == 120
+    assert result["history"][0]["value"] == .0004
+    reg = gateway.folder/"register.json"
+    reg.write_text(json.dumps(dict(site="新厂", synthetic=True, points=[POINT])), "utf8")
+    result = tick(gateway, csv_row())
+    assert len(result["history"]) == 1
+    reg.write_text(json.dumps(dict(site="新厂", synthetic=True, points=[POINT, POINT])), "utf8")
+    assert tick(gateway, csv_row())["status"] == "register"
+
+
+def test_methane_change_uses_past_only(gateway):
+    reg = gateway.folder/"register.json"
+    reg.write_text(json.dumps(dict(site="示例", synthetic=True, points=[dict(POINT, change_limit=.05)])), "utf-8-sig")
+    for i, ppm in enumerate([1000,1100,1200,1100,1000]):
+        assert tick(gateway, csv_row(ppm, i), i)["change"]["status"] == "insufficient"
+    report = tick(gateway, csv_row(1600, 5), 5)["change"]
+    assert report["status"] == "review"
+    assert report["baseline"] == pytest.approx(.11)
+    assert report["delta"] == pytest.approx(.05)
+    assert tick(gateway, csv_row(1100, 6), 6)["change"]["status"] == "within"
+    assert tick(gateway, csv_row(9000, 22), 22)["change"]["status"] == "gap"
+    assert tick(gateway, csv_row(9000, 23, quality="BAD"), 23)["change"]["status"] == "insufficient"
+
+
+def test_api_isolated_and_read_only(gateway, monkeypatch):
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc)-timedelta(seconds=1))
+    monkeypatch.delenv("WATER_GATEWAY_DIR", raising=False)
+    url = "/api/virtual-plant/monitor"
+    with TestClient(app) as client:
+        assert client.get(url).json()["status"] == "disabled"
+        assert client.post(url).status_code == 405
+        mode = client.get("/api/virtual-plant/state").json()["data_mode"]
+        tick(gateway, csv_row())
+        app.state.monitor = gateway
+        gateway.poll()
+        assert client.get(url+"?tag=CH4").json()["synthetic"]
+        assert client.get("/api/virtual-plant/state").json()["data_mode"] == mode

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+from threading import Thread
+from .data_ingestion import monitor
 import io
 import json
 import math
@@ -60,13 +63,37 @@ try:
 except Exception:
     GAME_LEVELS = []
 
-app = FastAPI(title="污水处理甲烷监测调控与智慧科普系统 API", version="1.0.0")
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    collector = monitor.configured(virtual_plant.demo.config.units)
+    application.state.monitor = collector
+    if collector:
+        worker = Thread(target=collector.run, name="gateway-reader", daemon=True)
+        worker.start()
+    try:
+        yield
+    finally:
+        if collector:
+            collector.stop.set()
+            worker.join(timeout=3)
+        application.state.monitor = None
+
+
+app = FastAPI(lifespan=lifespan, title="污水处理甲烷监测调控与智慧科普系统 API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 calculator = CarbonCalculator()
 factor_db = CarbonFactorDatabase(str(ROOT / "data" / "carbon_factors.db"))
 virtual_plant = VirtualPlantService()
 app.include_router(create_ingestion_router(virtual_plant))
+
+
+@app.get("/api/virtual-plant/monitor")
+def monitor_view(tag: str | None = None):
+    collector = getattr(app.state, "monitor", None)
+    if collector is None:
+        return {"status": "disabled", "points": [], "history": []}
+    return collector.view(tag)
 
 
 class RecordsRequest(BaseModel):

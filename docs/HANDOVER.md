@@ -29,3 +29,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 厂区巡检工作台
 
 [操作与回归测试](STUDIO.md)。已合并重复状态栏，增加总览与逐站近景、液位约束气泡和水面材质。开发以 G 盘工作树为准。
+
+## 只读网关交接
+
+[协议与复现步骤](GATEWAY.md)。backend/app/main.py 的 lifespan 启停单机采集器，data_ingestion/monitor.py 读取台账和快照。默认禁用。前端入口为数据接入页的 GatewayMonitor.vue。数据与示范、回放隔离。新增 backend/research/demo_gateway.py，可独立生成合成流。下一步处理站点授权、旧版本保留期、跨页面定位和事件审计。

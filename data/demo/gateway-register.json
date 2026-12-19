@@ -1,0 +1,11 @@
+{
+  "site": "寻清问碳 · 联调站",
+  "synthetic": true,
+  "points": [
+    {"tag":"AQ-01","name":"水中甲烷","unit_id":"aerobic_tank","metric":"methane","unit":"mg/L","max_age_s":30},
+    {"tag":"GAS-01","name":"集气口甲烷","unit_id":"odor_system","metric":"ch4_concentration","unit":"ppm","max_age_s":30,"change_limit":0.05},
+    {"tag":"DO-01","name":"溶解氧","unit_id":"aerobic_tank","metric":"DO","unit":"mg/L","max_age_s":30},
+    {"tag":"LV-01","name":"液位","unit_id":"lift_station","metric":"level","unit":"%","max_age_s":30},
+    {"tag":"Q-01","name":"提升流量","unit_id":"lift_station","metric":"flow","unit":"m3/h","max_age_s":30}
+  ]
+}
