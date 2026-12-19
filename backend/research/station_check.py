@@ -15,7 +15,15 @@ from app.recovery import initialize
 
 
 if __name__ == "__main__":
-    subprocess.run([sys.executable, str(ROOT / "backend/app/release.py")], check=True)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--installed", type=Path, help="Run the installed offline package instead of building")
+    installed = parser.parse_args().installed
+    if installed:
+        installed = installed.resolve(strict=True)
+        subprocess.run([sys.executable, "-I", "-B", "station.py", "verify"], cwd=installed, check=True)
+    else:
+        subprocess.run([sys.executable, str(ROOT / "backend/app/release.py")], check=True)
     work = ROOT / "work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work, prefix="station-test-") as d:
@@ -32,8 +40,32 @@ if __name__ == "__main__":
         initialize(folder/"runtime", site)
         env = dict(os.environ, WATER_DATA_DIR=str(folder/"runtime"), WATER_ACCESS_FILE=str(staff), WATER_GATEWAY_DIR=str(folder),
                    STATION_TEST_KEY=password)
+        env.pop("STATION_INSTALL_DIR", None)
+        if installed:
+            env["STATION_INSTALL_DIR"] = str(installed)
         env.pop("VITE_API_PROXY_TARGET", None)
         env.pop("VITE_API_BASE_URL", None)
         result = subprocess.run(["npm.cmd" if os.name=="nt" else "npm","run","test:e2e","--",
             "--config=playwright.station.ts","station.spec.ts","--trace","off"], cwd=ROOT/"frontend", env=env)
+        if installed and not result.returncode:
+            import sqlite3
+            from contextlib import closing
+
+            def maintenance(*args):
+                command = [str(installed/"runtime/Scripts/python.exe"), "-B", "-X", "utf8",
+                           "-m", "app.recovery", *args, "--site", site]
+                return json.loads(subprocess.check_output(command, cwd=installed/"backend", env=env))
+
+            original, backup, restored = (folder/s for s in ("runtime","copy","restored"))
+            info = maintenance("backup", original, backup)
+            expected = info["manifest_sha256"]
+            checked = maintenance("verify", backup, "--sha256", expected)
+            rebuilt = maintenance("restore", backup, restored, "--sha256", expected)
+            assert checked == rebuilt and checked["tables"]["reviews"] == 2
+
+            def history(path):
+                with closing(sqlite3.connect(path/"processed/gateway/monitor.sqlite3")) as db:
+                    return db.execute("SELECT event_id,action,author,note FROM reviews ORDER BY rowid").fetchall()
+            assert history(original) == history(restored)
+            print("Offline restore verified:", checked["tables"])
         sys.exit(result.returncode)

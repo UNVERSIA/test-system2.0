@@ -61,7 +61,7 @@ except Exception:
     CozeAPI = None
 
 try:
-    from water_treatment_game import GAME_LEVELS
+    from game_levels import GAME_LEVELS
 except Exception:
     GAME_LEVELS = []
 

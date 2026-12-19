@@ -1,8 +1,8 @@
 import {test,expect} from '@playwright/test'
 test.skip(!process.env.STATION_TEST_KEY,'run backend/research/station_check.py')
-test('值班签收、办结与观察员只读核对',async({page})=>{
+test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
   await page.setViewportSize({width:1440,height:970})
-  const origin='http://127.0.0.1:5174'
+  const origin=baseURL!
   const requests:string[]=[]
   page.on('request',r=>{if(r.url().startsWith('http')) requests.push(r.url())})
   const entry=await page.goto('/3d')
@@ -68,4 +68,8 @@ test('值班签收、办结与观察员只读核对',async({page})=>{
   await page.getByRole('button',{name:'管理工作台'}).click()
   await expect(page.locator('.virtual-plant-content canvas').first()).toBeVisible({timeout:20000})
   expect(requests.some(url=>url.includes('VirtualPlantPage'))).toBe(true)
+  if(await page.locator('.campus-home').isVisible())await page.getByText('专业工作台').click()
+  const levels=page.waitForResponse(r=>r.url().endsWith('/api/game/state'))
+  await page.getByTitle('AI实验室·污水处理闯关',{exact:true}).click()
+  expect((await (await levels).json()).levels).toHaveLength(5)
 })

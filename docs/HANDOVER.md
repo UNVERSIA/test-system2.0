@@ -127,3 +127,14 @@ BlowerCutaway.vue 按需加载，blowerModel.ts 负责几何、拾取、旋转�
 ## 2026-12-20 · 试预测覆盖率
 
 复测 backend/tests/test_shadow.py 和 gateway.spec.ts 的只读试预测。网关台账周期需与厂方逐秒对齐，导出核对首个目标、最后成功轮询、累计应发、未发与计划外次数。启动前缺口和实际通知到达仍需现场记录。详见 GATEWAY.md。
+
+## 2026-12-20 · 离线安装与恢复
+
+安装手册见 OFFLINE.md。Windows x64 CPython 3.10 构建机先按 STATION.md 构建厂站版，然后在根目录运行以下命令。构建器只接受已纳入 Git 的运行源码，取锁文件中指定摘要对应的 wheel。顶层依赖见 backend/station-requirements.txt，实际打包使用含间接依赖的完整锁。生成 ZIP 存在 work 下，每次交付单独留存摘要，不能仅靠网页版本号识别离线依赖变化。请勿提交离线包、运行环境或现场配置。
+
+~~~powershell
+python -m pip download --only-binary=:all: --require-hashes -r backend/station-win310.lock -d work/station-wheels
+python backend/research/station_package.py
+~~~
+
+将 ZIP 解压至新目录，完成 install 后，在开发仓库运行 python backend/research/station_check.py --installed work/W01（按实际替换目录）。需要本地 8000 端口空闲，使用临时合成数据。检查登录、签收办结、页面和关卡，停服后使用安装版 Python 备份并恢复，比较操作记录。发布校验现覆盖 backend/app 下 Python、demo_plant.json、七个 GitHub 运行模块和网页，旧 Streamlit 界面不打包。现场验收须另做目标机冷启动、HTTPS、完整升级回退和数据迁移。

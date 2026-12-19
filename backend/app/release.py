@@ -11,6 +11,11 @@ BUILD = ROOT / "frontend/station-build"
 MANIFEST = BUILD / "release.json"
 
 
+MODULES = ("carbon_calculator", "coze_api", "data_simulator", "factor_database",
+           "game_levels", "lstm_predictor", "optimization_engine")
+CONFIG = "backend/app/simulation/config/demo_plant.json"
+
+
 def snapshot(web, root=ROOT):
     files = {}
     for path in web.rglob("*"):
@@ -23,9 +28,13 @@ def snapshot(web, root=ROOT):
             files["/" + key] = hashlib.sha256(path.read_bytes()).hexdigest()
     if "/index.html" not in files or not any(k.endswith(".js") for k in files):
         raise RuntimeError("厂站前端未构建或缺失")
-    for folder in ("backend/app", "GitHub"):
-        for path in (root / folder).rglob("*.py"):
-            files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    sources = list((root / "backend/app").rglob("*.py"))
+    sources.extend(root / "GitHub" / (name+".py") for name in MODULES)
+    sources.append(root / CONFIG)
+    for path in sources:
+        if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            raise RuntimeError("厂站运行文件缺失或路径异常")
+        files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return files
 
 
