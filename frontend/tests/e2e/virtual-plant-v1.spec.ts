@@ -111,6 +111,9 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
 }
 
 test('沉浸巡检切站后能返回总览并展开趋势',async({page})=>{
+  const errors:string[]=[]
+  page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text())})
+  page.on('pageerror',e=>errors.push(e.message))
   await page.setViewportSize({width:1440,height:900})
   await page.goto('/3d')
   await page.getByRole('button',{name:'好氧池',exact:true}).click()
@@ -120,10 +123,13 @@ test('沉浸巡检切站后能返回总览并展开趋势',async({page})=>{
   await expect(page.locator('.inspection-readout')).toContainText('好氧池')
   await expect(page.locator('.vp-detail-panel')).toBeHidden()
   await page.screenshot({path:path.resolve('test-results/virtual-plant','inspection.png')})
+  await page.getByRole('button',{name:'管路特写'}).click()
+  await page.screenshot({path:path.resolve('test-results/virtual-plant','header.png')})
   await page.getByRole('button',{name:'下一站'}).click()
   await expect(page.locator('.inspection-readout')).not.toContainText('好氧池')
   await page.getByRole('button',{name:'上一站'}).click()
   await expect(page.locator('.inspection-readout')).toContainText('好氧池')
+  expect(errors).toEqual([])
   await page.keyboard.press('Escape')
   await expect(page.locator('.vp-detail-panel')).toBeVisible()
   await expect(page.locator('.inspection-readout')).toBeHidden()

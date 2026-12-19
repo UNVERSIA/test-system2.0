@@ -261,6 +261,7 @@ onUnmounted(() => store.stopPolling());
             <button @click="overview">全厂</button>
             <button @click="nextStop(0)">近景巡检</button>
             <template v-if="inspecting">
+              <button v-if="['aerobic_tank','mbr_tank'].includes(store.selectedUnitId)" @click="scene?.inspectHeader()">管路特写</button>
               <button aria-label="上一站" @click="nextStop(-1)">‹</button>
               <button aria-label="下一站" @click="nextStop(1)">›</button>
             </template>

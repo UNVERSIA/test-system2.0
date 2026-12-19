@@ -62,9 +62,10 @@ export function campus(scene:T.Scene) {
     })
     mesh.receiveShadow=mesh.castShadow=true
     scene.add(mesh)
+    return mesh
   }
   batch(new T.BoxGeometry(),boxes)
-  batch(new T.IcosahedronGeometry(1,0),leaves)
+  addGrain(batch(new T.IcosahedronGeometry(1,1),leaves).material,true)
 }
 
 export function rippleMap(){
@@ -83,4 +84,48 @@ export function rippleMap(){
   map.generateMipmaps=map.needsUpdate=true
   map.repeat.set(3,2)
   return map
+}
+
+// Stable in model space so surface detail follows the solids during camera motion.
+export function addGrain(material:T.MeshStandardMaterial,foliage=false){
+  material.customProgramCacheKey=()=>foliage?"canopy-v1":"mineral-v1"
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader="varying vec3 vSolid;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vSolid=(instanceMatrix*vec4(position,1.)).xyz;
+      #else
+        vSolid=position;
+      #endif
+    `)
+    shader.fragmentShader=`
+      varying vec3 vSolid;
+      float solidHash(vec3 p){
+        p=fract(p*vec3(.1031,.103,.0973));
+        p+=dot(p,p.yxz+33.33);
+        return fract((p.x+p.y)*p.z);
+      }
+      float grain(vec3 p){
+        vec3 a=floor(p),f=smoothstep(vec3(0.),vec3(1.),fract(p));
+        vec3 i=vec3(1.,0.,0.);
+        return mix(
+          mix(mix(solidHash(a),solidHash(a+i),f.x),mix(solidHash(a+i.yxz),solidHash(a+i+i.yxz),f.x),f.y),
+          mix(mix(solidHash(a+i.yzx),solidHash(a+i+i.yzx),f.x),mix(solidHash(a+i.yxx),solidHash(a+1.),f.x),f.y),f.z);
+      }
+    `+shader.fragmentShader.replace("#include <color_fragment>",`
+      #include <color_fragment>
+      float fineDetail=1.-smoothstep(.008,.06,length(fwidth(vSolid)));
+      ${foliage?`
+        float clumps=grain(vSolid*6.);
+        float leaves=grain(vSolid*31.);
+        diffuseColor.rgb*=.44+.76*clumps+(leaves-.5)*.91*fineDetail;
+        if(clumps+.7*leaves<.49*fineDetail)discard;
+      `:`
+        float stone=grain(vSolid*4.)-.5;
+        float pores=solidHash(floor(vSolid*260.))-.5;
+        float runoff=grain(vSolid*vec3(39.,1.4,39.))-.5;
+        diffuseColor.rgb*=.975+stone*.11+fineDetail*(pores*.14+runoff*.11);
+      `}
+    `)
+  }
 }

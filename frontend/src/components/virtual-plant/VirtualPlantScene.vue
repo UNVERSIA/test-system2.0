@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { campus, rippleMap } from "./campus";
+import { inspectionWater } from "./inspectionWater"
+import { airHeader } from "./airHeader"
+import { campus, rippleMap, addGrain } from "./campus";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -74,9 +76,10 @@ const waterSurfaces = new Map<string, THREE.Mesh>();
 const equipmentMeshes = new Map<string, THREE.Mesh>();
 const sensorMeshes = new Map<string, THREE.Mesh>();
 const pipeObjects: THREE.Object3D[] = [];
-const mixers: THREE.Mesh[] = [];
-const pumps: THREE.Mesh[] = [];
+const rotors: {drive:THREE.Mesh;rotor:THREE.Mesh}[] = [];
 const normalMap = rippleMap();
+let reflection: ReturnType<typeof inspectionWater> | undefined
+let waterTime=0
 let bubblePoints: THREE.Points | undefined;
 let lastLabelUpdate = 0;
 let cruiseAngle = 0.55;
@@ -166,6 +169,9 @@ function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
       for (let i=1;i<4;i++) parts.push([0.04,0.5,0.04,x,sy+0.26,(sz-0.18)*(i/4-0.5),"#62747c"]);
     }
     parts.push([0.58,0.1,sz,0,sy+0.06,0,"#73878e"]);
+    if (["aerobic_tank","mbr_tank"].includes(unit.id)) airHeader(group,unit.id,sx,sy,sz)
+    for(let i=0;i<72;i++)parts.push([.52,.009,.018,0,sy+.114,sz*((i+.5)/72-.5),"#afbec3"])
+    for(const side of [-1,1])parts.push([.024,.024,sz,side*.27,sy+.4,0,"#edab33"])
     // Bridge, electrical enclosure, conduit, handrails and wall stiffeners
     for(const side of [-1,1]){
       for(let i=0;i<=5;i++){
@@ -188,7 +194,7 @@ function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
     if (unit.id === "mbr_tank") {
       for (let i=0;i<8;i++) parts.push([0.14,sy*0.8,sz*0.58,(i-3.5)*sx/10,sy*0.5,0,"#a2c3cc"]);
     }
-    addDetails(group,unit.id,parts);
+    addGrain(addDetails(group,unit.id,parts).material);
   }
   const surface = new THREE.Mesh(circular
     ? new THREE.CylinderGeometry(radius-0.16,radius-0.16,0.04,48)
@@ -261,6 +267,7 @@ function createBuilding(
     unit.visual_layout.color,
     unit.id,
   );
+  addGrain(body.material as THREE.MeshStandardMaterial)
   const parts: Part[] = [
     [sx+0.22,0.16,sz+0.22,0,sy+0.08,0,"#425d6c"],
     [sx-0.16,0.07,sz-0.16,0,sy+0.18,0,"#afbec5"],
@@ -296,7 +303,7 @@ function createBuilding(
       fan.rotation.x = Math.PI / 2;
       fan.position.set(x, sy * 0.68, sz / 2 + 0.14);
       group.add(fan);
-      pumps.push(fan as THREE.Mesh);
+
     }
   }
   return body;
@@ -343,8 +350,23 @@ function createEquipment(group: THREE.Group, unit: UnitConfig) {
     mesh.castShadow = true;
     group.add(mesh);
     equipmentMeshes.set(item.id, mesh);
-    if (isMixer) mixers.push(mesh);
-    else pumps.push(mesh);
+    const fins:Part[]=[]
+    if(isMixer){
+      for(let i=0;i<8;i++)fins.push([.425,.018,.22,x,y-.18+i*.05,z,"#436577"])
+      fins.push([.24,.18,.15,x,y,z+.2,"#314d60"],[.18,.085,.014,x,y,z+.28,"#bdcfd1"])
+    }else{
+      for(let i=0;i<7;i++)fins.push([.47,.044,.025,x,y+.24,z-.21+i*.07,"#476478"])
+      fins.push([.63,.08,.58,x,y-.25,z,"#284459"])
+    }
+    tagged(addDetails(group,unit.id,fins),unit.id,"equipment",item.id)
+    const rotor=new THREE.Mesh(new THREE.CylinderGeometry(.167,.167,.04,24),material("#304756"))
+    const blade=new THREE.Mesh(new THREE.BoxGeometry(.28,.012,.047),material("#a9c7cc"))
+    blade.position.y=.024
+    rotor.add(tagged(blade,unit.id,"equipment",item.id))
+    if(isMixer)rotor.position.y=.312
+    else {rotor.position.z=.292;rotor.rotation.x=Math.PI/2}
+    mesh.add(tagged(rotor,unit.id,"equipment",item.id))
+    rotors.push({drive:mesh,rotor})
   });
 }
 function createSensors(group: THREE.Group, unit: UnitConfig) {
@@ -701,6 +723,15 @@ function inspect() {
   camera.position.set(x+w*.34,h+(tank?1.38:1.12),z+d*.5+(tank ? .94 : 3.8));
   controls.update();
 }
+function inspectHeader(){
+  const cfg=selectedLayout()
+  if(!cfg || !["aerobic_tank","mbr_tank"].includes(selectedId.value))return
+  store.autoCruise=false
+  const [x,,z]=cfg.position, [w,h]=cfg.size
+  controls.target.set(x+w*.38-.45,h+.31,z)
+  camera.position.copy(controls.target).add(new THREE.Vector3(-1.55,1.08,1.95))
+  controls.update()
+}
 function resetView() {
   if (!props.gateway) store.autoCruise=false;
   camera.position.set(12, 27, 34);
@@ -733,7 +764,7 @@ function focusUnit() {
   updateLabels();
 }
 watch(() => store.focusRequest, count => { if (!props.gateway && count) focusUnit(); });
-defineExpose({ inspect, resetView, topView, birdView, focusUnit });
+defineExpose({ inspectHeader, inspect, resetView, topView, birdView, focusUnit });
 
 function initializeScene() {
   if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
@@ -780,10 +811,9 @@ function initializeScene() {
     const dt = Math.min(0.1, (frameTime - lastFrame) / 1000);
     lastFrame = frameTime;
     if (!props.gateway && store.animationEnabled) {
-      const t = performance.now() * 0.001;
-      normalMap.offset.set(t*.031,t*.019);
-      mixers.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.y += dt * 2; });
-      pumps.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.z += dt * 0.7; });
+      waterTime+=dt;
+      normalMap.offset.set(waterTime*.031,waterTime*.019);
+      rotors.forEach(({drive,rotor})=>{ if(drive.userData.operating) rotor.rotateY(dt*2) })
       pipeObjects.forEach((item) => {
         if (item.visible && item.userData.curve) {
           item.userData.offset =
@@ -824,6 +854,12 @@ function initializeScene() {
         group.scale.setScalar(s);
       } else group.scale.setScalar(1);
     });
+    const id=selectedId.value
+    const surface=waterSurfaces.get(id)
+    const near=!props.gateway && surface?.visible && selectedLayout()?.structure==="rectangular_tank" &&
+      camera.position.distanceTo(unitGroups.get(id)!.position)<9
+    if(near && !reflection) reflection=inspectionWater(normalMap)
+    reflection?.update(surface,!!near,!!bubblePoints?.visible && ["aerobic_tank","mbr_tank"].includes(id),waterTime)
     renderer.render(scene, camera);
   };
   animate();
@@ -847,10 +883,12 @@ onUnmounted(() => {
   resizeObserver?.disconnect();
   canvas.value?.removeEventListener("pointerdown", beginPick);
   canvas.value?.removeEventListener("pointerup", pick);
+  reflection?.dispose();
   normalMap.dispose();
   controls?.dispose();
   scene?.traverse((object) => {
     const mesh = object as THREE.Mesh;
+    if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
     if (mesh.geometry) mesh.geometry.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     mats.filter(Boolean).forEach((item) => (item as THREE.Material).dispose());

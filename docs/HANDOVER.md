@@ -49,3 +49,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 排口报告验收
 
 按 [批次说明](BATCH.md) 从数据接入进入排口分析。对照 [变化分解](GAS_RATE.md) 检查贡献之和。运行 frontend 下的 npm.cmd run test:e2e -- virtual-plant-v2-1 -g 历史批次覆盖率，检查 test-results/virtual-plant/outlet-report 的 HTML、PDF、JSON。下次浏览器测试会清理该目录。测试使用合成数据及临时批次，重导后批次编号和生成时间会变化。现场上线前需另做跨季节回测，记录每段实际高值样本量、漏报与误报。
+
+## 池区三维巡检
+
+先看 [近景巡检](INSPECTION.md)。视觉验收需覆盖好氧池、膜池、网关与缺测回放，注意无液位时不可残留前一站倒影。管件属于静态示意，后续需用现场设备清册和图纸建立对应关系。
