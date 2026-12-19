@@ -6,7 +6,7 @@ from math import fsum
 
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool
 
-from . import archive, gas
+from . import archive, gas, horizons
 from .backtest import evaluate
 from .schemas import NormalizedRecord
 from .service import ingestion_service
@@ -124,6 +124,7 @@ def calculate(rows, query: BatchQuery):
             "coverage": covered/duration if duration else None,
             "excluded_seconds": dict(reasons), "valid_points": sum(not row["issues"] for row in samples),
             "covered_kg_ch4": fsum(masses) if masses else None, "samples": samples,
+            "outlook": horizons.outlook(samples,query.cadence_seconds,end) if query.backtest else None,
             "evaluation": evaluate(samples, query.cadence_seconds) if query.backtest else None}
 
 

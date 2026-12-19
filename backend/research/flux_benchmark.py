@@ -10,16 +10,19 @@ from pathlib import Path
 import sklearn
 from backend.app.data_ingestion.backtest import predict, score, SEED, rolling_validation
 
+from backend.app.data_ingestion.horizons import assess as screen, STEPS
+
 HASH = "611f7c6fefdbbb5f8d472da5ba27bb5e0b2d24dd834e191bf008c840619bdfab"
 
 
-def windows(series):
+def windows(series, horizon=1):
     examples = []
-    for i in range(4, len(series)):
-        segment = series[i-4:i+1]
+    for i in range(3+horizon, len(series)):
+        segment = series[i-3-horizon:i+1]
         if any(right[0]-left[0] != timedelta(minutes=5) for left, right in zip(segment, segment[1:])):
             continue
-        a, b, c, d, target = [row[1] for row in segment]
+        a, b, c, d = [row[1] for row in segment[:4]]
+        target = segment[-1][1]
         examples.append((segment[-1][0], [d, d-c, c-b, b-a, (a+b+c+d)/4], target))
     return examples
 
@@ -51,7 +54,8 @@ def run(path):
         cut = len(ordered)*7//10
         other = next(key for key in examples if key != site)
         result["sites"][site] = {
-            "measurements":len(measurements[site]), "windows":len(ordered),
+            "measurements":len(measurements[site]),
+            "direct_horizon_v1":[screen(windows(sorted(measurements[site]),h),300,h,details=False) for h in STEPS], "windows":len(ordered),
             "rolling":rolling_validation([(ts.isoformat(),x,y) for ts,x,y in ordered],include_rows=False),
             "time_holdout":assess(ordered[:cut],ordered[cut:]),
             "spatial_only_train_site":other,
@@ -64,4 +68,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("csv",type=Path)
     args = parser.parse_args()
-    print(json.dumps(run(args.csv),indent=2,allow_nan=False))
+    print(json.dumps(run(args.csv),indent=2,allow_nan=False,default=datetime.isoformat))

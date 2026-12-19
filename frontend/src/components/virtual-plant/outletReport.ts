@@ -4,6 +4,7 @@ type Metric = {mae:number;rmse:number;bias:number};
 type Driver={name:string;unit:string;metric:string;before:number;after:number;contribution:number}
 type High={threshold:number;actual_count:number;counts:Record<string,{hits:number;missed:number;false_positives:number;recall:number|null}>}
 export type Report = {
+  outlook:Outlook|null;
   generated_at:string;source_sha256:string;checksums:Record<string,string>;algorithm:string;
   parameters:{unit_id:string;location:string;import_id:string;revision:string;max_gap_seconds:number;confirmed_dry_absolute:boolean};
   change:null|{start:string;end:string;from_rate:number;to_rate:number;delta:number;drivers:Driver[]};
@@ -26,3 +27,11 @@ export type Rolling=Detection & {
     predictions:Array<{timestamp:string;actual:number;selected:number;lower:number;upper:number}>
   }>
 }
+
+export type Horizon={
+  steps:number;seconds:number;windows:number;reason?:string;chosen:string;wins:Record<string,number>
+  beat_both:boolean;reference_mae:number
+  final:{count:number;metrics:Record<string,Metric>;high_values:High}
+  projection?:{target:string;value:number;last:number;lower:number;upper:number}
+}
+export type Outlook={protocol:string;origin:string;items:Horizon[];reason?:string}

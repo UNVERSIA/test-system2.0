@@ -6,6 +6,8 @@ import { api } from "../../api";
 type Outlet = {unit_id:string;location:string;count:number};
 import {fmt,names,type Report} from "./outletReport"
 import ReportSheet from "./ReportSheet.vue"
+import OutletOutlook from "./OutletOutlook.vue"
+import outlookCss from "./outlook.css?raw"
 import RollingReport from "./RollingReport.vue"
 import rollingCss from "./rolling.css?raw"
 import css from "./report.css?raw"
@@ -25,7 +27,7 @@ function prepare(){
   policy.content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
   doc.head.append(policy)
   const style=doc.createElement("style")
-  style.textContent=css+"\n"+rollingCss
+  style.textContent=css+"\n"+rollingCss+"\n"+outlookCss
   doc.head.append(style)
   doc.body.append(sheet.value.$el.cloneNode(true))
   html.value="<!doctype html>"+doc.documentElement.outerHTML
@@ -151,6 +153,7 @@ function download(){
           <div>合格时刻 / 采样时刻<b>{{ report.valid_points }} / {{ report.samples.length }}</b></div>
         </div>
         <p>{{ report.scope }}。批次质量 {{ report.grade }}，隔离 {{ report.quarantined_rows }} 行。</p>
+        <OutletOutlook v-if="report.outlook" :data="report.outlook"/>
         <div v-if="marks.length" class="plot">
           <strong>{{ confirmed?'甲烷流率 · kg CH₄/h':'候选时段' }}</strong>　<span>绿色为有效时段，浅橙色为未覆盖时段</span>
           <small v-if="confirmed && report.covered_kg_ch4!==null"> · 流率范围 0 至 {{ fmt(peakRate) }} kg/h</small>

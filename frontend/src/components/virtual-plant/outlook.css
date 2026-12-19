@@ -1,0 +1,14 @@
+.outlook{margin:14px 0;color:#204357;font:13px/1.5 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.outlook .outlook-title strong{display:inline;font-size:16px}
+.outlook .lead-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}
+.outlook .lead-grid>div{padding:13px 15px;background:#103d4d;color:#e4f6ff;border-radius:12px}
+.outlook .lead-grid b{display:block;color:#93f2d7;font-size:23px}
+.outlook .lead-grid p{font-size:12px;color:#d2ebef}
+.outlook p{margin:5px 0}
+.outlook summary{cursor:pointer;font-weight:bold;color:#07675f}
+.outlook .evidence-row{padding:10px 0;border-top:1px solid #dce6ec}
+.outlook .evidence-row strong{font-size:14px}
+.outlook table{border-collapse:collapse;width:100%;font-size:12px;background:white}
+.outlook th,.outlook td{text-align:left;padding:5px 6px}
+.outlook th{background:#eff4f6}
+.outlook td.active{background:#d9f4ee;font-weight:bold;color:#086458}
