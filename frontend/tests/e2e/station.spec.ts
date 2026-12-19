@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import path from 'node:path'
 test.skip(!process.env.STATION_TEST_KEY,'run backend/research/station_check.py')
 test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
   await page.setViewportSize({width:1440,height:970})
@@ -72,4 +73,16 @@ test('值班签收、办结与观察员只读核对',async({page,baseURL})=>{
   const levels=page.waitForResponse(r=>r.url().endsWith('/api/game/state'))
   await page.getByTitle('AI实验室·污水处理闯关',{exact:true}).click()
   expect((await (await levels).json()).levels).toHaveLength(5)
+  await page.getByTitle('数据接入',{exact:true}).click()
+  await page.getByRole('button',{name:'接入预检'}).click()
+  const check=page.getByRole('dialog',{name:'接入预检'})
+  const dir=process.env.WATER_GATEWAY_DIR!
+  await check.getByLabel(/测点台账/).setInputFiles(path.join(dir,'preflight-register.json'))
+  await check.getByLabel(/采集快照/).setInputFiles(path.join(dir,'latest.csv'))
+  await check.getByText('开始预检').click()
+  await expect(check).toContainText('0 / 5')
+  await expect(check).toContainText('质量码不是 GOOD')
+  const download=page.waitForEvent('download')
+  await check.getByText('导出检查报告').click()
+  await (await download).saveAs(path.join(dir,'web.json'))
 })

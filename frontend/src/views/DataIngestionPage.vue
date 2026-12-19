@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import GatewayPreflight from "../components/virtual-plant/GatewayPreflight.vue";
 import GatewayMonitor from "../components/virtual-plant/GatewayMonitor.vue";
 import ReplayArchive from "../components/virtual-plant/ReplayArchive.vue";
 import { useRouter } from "vue-router";
@@ -209,7 +210,7 @@ onMounted(() => plant.initialize());
       <div class="ingestion-mode"><small>当前数据模式</small><strong data-testid="current-data-mode">{{ plant.state?.data_mode || "DEMO" }}</strong><span>{{ manifest?.source_classification || "NO_REAL_DATA_AVAILABLE" }}</span></div>
     </header>
 
-    <GatewayMonitor />
+    <GatewayMonitor /><GatewayPreflight />
     <nav class="ingestion-steps" aria-label="数据接入步骤">
       <button v-for="(label, index) in steps" :key="label" :class="{ active: currentStep === index + 1, complete: currentStep > index + 1 }" :disabled="index + 1 > maxStep" @click="go(index + 1)"><i>{{ index + 1 }}</i><span>{{ label }}</span></button>
     </nav>

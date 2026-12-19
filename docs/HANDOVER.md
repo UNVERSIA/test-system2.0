@@ -138,3 +138,7 @@ python backend/research/station_package.py
 ~~~
 
 将 ZIP 解压至新目录，完成 install 后，在开发仓库运行 python backend/research/station_check.py --installed work/W01（按实际替换目录）。需要本地 8000 端口空闲，使用临时合成数据。检查登录、签收办结、页面和关卡，停服后使用安装版 Python 备份并恢复，比较操作记录。发布校验现覆盖 backend/app 下 Python、demo_plant.json、七个 GitHub 运行模块和网页，旧 Streamlit 界面不打包。现场验收须另做目标机冷启动、HTTPS、完整升级回退和数据迁移。
+
+## 2026-12-20 · 首站数据预检
+
+管理员进入数据接入 → 接入预检。后端 POST /api/virtual-plant/monitor/preflight?register_bytes=N，原始台账字节接原始 CSV 字节，各不超过 1 MiB。schema 为 gateway-readiness-v1。两份文件在内存处理，接口不修改采集状态。命令行见 GATEWAY.md。报告里的问题数包括整批、测点和出口，不能直接当作异常测点数。合成验收检查 400 条格式问题叠加 1 条出口阻断，明细最多 300 条。

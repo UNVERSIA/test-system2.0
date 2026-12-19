@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / "GitHub"
 load_dotenv(ROOT / "backend" / ".env")
 from . import storage
-from .data_ingestion import gateway_batch, monitor
+from .data_ingestion import gateway_batch, monitor, preflight
 if str(GITHUB) not in sys.path:
     sys.path.insert(0, str(GITHUB))
 
@@ -110,6 +110,22 @@ def monitor_view(tag: str | None = None, pending: bool = False,
     if collector is None:
         return {"status": "disabled", "points": [], "history": []}
     return collector.view(tag, pending=pending, before=before)
+
+
+@app.post("/api/virtual-plant/monitor/preflight")
+async def gateway_preflight(request: Request, register_bytes: int = Query(ge=1, le=preflight.LIMIT)):
+    # Two contiguous UTF-8 files, split at the original byte boundary. No multipart spool.
+    from starlette.concurrency import run_in_threadpool
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body)+len(chunk)>register_bytes+preflight.LIMIT:
+            raise HTTPException(413, "快照超过 1 MiB")
+        body.extend(chunk)
+    if len(body)<=register_bytes:
+        raise HTTPException(400, "文件不完整")
+    policy = getattr(app.state,"access",None)
+    return await run_in_threadpool(preflight.inspect, bytes(body[:register_bytes]), bytes(body[register_bytes:]),
+                                   {u.id for u in virtual_plant.demo.config.units}, policy.site if policy else None)
 
 
 @app.post("/api/virtual-plant/monitor/archive")

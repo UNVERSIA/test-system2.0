@@ -37,6 +37,9 @@ if __name__ == "__main__":
         (folder/"register.json").write_text(json.dumps(register), "utf8")
         (folder/"latest.csv").write_text("tag,timestamp,value,unit,quality\nGAS-01,"+
             datetime.now(timezone.utc).isoformat()+",1800,ppm,BAD\n", "utf8")
+        for point in register["points"]:
+            point["max_age_s"] = 3600
+        (folder/"preflight-register.json").write_text(json.dumps(register),"utf8")
         initialize(folder/"runtime", site)
         env = dict(os.environ, WATER_DATA_DIR=str(folder/"runtime"), WATER_ACCESS_FILE=str(staff), WATER_GATEWAY_DIR=str(folder),
                    STATION_TEST_KEY=password)
@@ -51,6 +54,20 @@ if __name__ == "__main__":
             import sqlite3
             from contextlib import closing
 
+            inputs = folder/"sample"
+            inputs.mkdir()
+            (inputs/"register.json").write_bytes((folder/"preflight-register.json").read_bytes())
+            (inputs/"latest.csv").write_bytes((folder/"latest.csv").read_bytes())
+            report = folder/"cli.json"
+            command = [str(installed/"runtime/Scripts/python.exe"), "-B", "-m",
+                       "app.data_ingestion.preflight", str(inputs), "--site", site, "--output", str(report)]
+            assert subprocess.run(command,cwd=installed/"backend",env=env).returncode == 1
+            def normalize(path):
+                data = json.loads(path.read_text("utf8"))
+                data.pop("checked")
+                return data
+            assert normalize(report) == normalize(folder/"web.json")
+            print("Installed preflight matches the browser report")
             def maintenance(*args):
                 command = [str(installed/"runtime/Scripts/python.exe"), "-B", "-X", "utf8",
                            "-m", "app.recovery", *args, "--site", site]
