@@ -13,6 +13,28 @@ import { useVirtualPlantStore, type Availability, type EquipmentStatus } from ".
 
 const router = useRouter();
 const store = useVirtualPlantStore();
+const inspecting=ref(false)
+function nextStop(offset:number){
+  const list=store.config?.units
+  if(!list?.length)return
+  const index=list.findIndex(u=>u.id===store.selectedUnitId)
+  store.selectUnit(list[(index+offset+list.length)%list.length].id)
+  inspecting.value=true
+  scene.value?.inspect()
+}
+function overview(){
+  inspecting.value=false
+  scene.value?.resetView()
+}
+function statusName(code?:string){
+  const names:Record<string,string>={illustrative:"示范",running:"运行中",stopped:"停运",maintenance:"检修",fault:"故障"}
+  return code && (names[code] || code)
+}
+const immersive=ref(false)
+const expanded=ref(false)
+function exitView(e:KeyboardEvent){if(e.key==="Escape"){immersive.value=false;if(inspecting.value) overview()}}
+onMounted(()=>window.addEventListener("keydown",exitView))
+onUnmounted(()=>window.removeEventListener("keydown",exitView))
 const scene = ref<InstanceType<typeof VirtualPlantScene> | null>(null);
 const layer = ref<"name" | "methane" | "ch4_concentration">("name");
 const showFormula = ref(false);
@@ -125,22 +147,22 @@ onUnmounted(() => store.stopPolling());
 </script>
 
 <template>
-  <section class="vp-page" data-testid="virtual-plant-workbench">
+  <section class="vp-page" :class="{ immersive, expanded:expanded || activeBottom!=='trend' }" data-testid="virtual-plant-workbench">
     <div v-if="store.loading" class="vp-loading">
       正在装载水厂配置与{{ isUploaded ? "上传数据回放" : "示范仿真" }}状态…
     </div>
     <template v-else-if="store.config && store.state">
+      <header class="vp-commandbar">
+        <div class="vp-command-title">
+          <span class="section-kicker">寻清问碳　/　水厂仿真</span>
+          <h2>{{ isUploaded ? (store.state.replay?.site || "未分配") + " · 回放示意" : store.config.plant_name }}</h2>
+        </div>
       <div class="vp-page-tools">
         <button @click="router.push('/data-ingestion')">数据接入</button>
         <PointBook />
         <button @click="router.push('/process')">查看二维流程</button>
         <button @click="showFormula = true">查看公式可信度</button>
       </div>
-      <header class="vp-commandbar">
-        <div class="vp-command-title">
-          <span class="section-kicker">VIRTUAL PLANT V2.1 · {{ store.state.data_mode }}</span>
-          <h2>{{ isUploaded ? (store.state.replay?.site || "未分配") + " · 回放示意" : store.config.plant_name }}</h2>
-        </div>
         <div class="vp-live-status">
           <div class="mode-status">
             <small>数据模式</small><b data-testid="current-data-mode">{{ store.state.data_mode }}</b>
@@ -163,7 +185,7 @@ onUnmounted(() => store.stopPolling());
           <section>
             <div class="vp-panel-title">
               <span>{{ isUploaded ? "离线回放控制" : "场景控制" }}</span>
-              <em>{{ isUploaded ? `质量 ${store.state.replay?.quality_grade || "--"}` : store.scenario?.status }}</em>
+              <em>{{ isUploaded ? `质量 ${store.state.replay?.quality_grade || "--"}` : statusName(store.scenario?.status) }}</em>
             </div>
             <template v-if="!isUploaded">
               <label class="vp-field">示范场景
@@ -229,12 +251,26 @@ onUnmounted(() => store.stopPolling());
           <section>
             <div class="vp-panel-title"><span>视图</span></div>
             <div class="vp-view-buttons">
-              <button @click="scene?.resetView()">重置视角</button><button @click="scene?.topView()">顶视图</button><button @click="scene?.birdView()">鸟瞰图</button>
+              <button @click="overview">重置视角</button><button @click="inspecting=false;scene?.topView()">顶视图</button><button @click="inspecting=false;scene?.birdView()">鸟瞰图</button>
             </div>
             <p class="vp-hint">左键旋转 · 滚轮缩放 · 右键平移</p>
           </section>
         </aside>
         <main class="vp-stage">
+          <div class="camera-dock">
+            <button @click="overview">全厂</button>
+            <button @click="nextStop(0)">近景巡检</button>
+            <template v-if="inspecting">
+              <button aria-label="上一站" @click="nextStop(-1)">‹</button>
+              <button aria-label="下一站" @click="nextStop(1)">›</button>
+            </template>
+            <button @click="store.showLabels=!store.showLabels">{{store.showLabels?'隐藏标注':'显示标注'}}</button>
+            <button @click="immersive=!immersive">{{immersive?'退出沉浸':'沉浸视图'}}</button>
+          </div>
+          <div v-if="inspecting && store.selectedUnit" class="inspection-readout" aria-live="polite">
+            <b>{{store.selectedUnit.name}}</b>　{{statusName(store.selectedUnit.status)}}　·　{{isUploaded?'记录':'示范'}}水中甲烷
+            {{formatValue(store.selectedUnit.methane_mg_l,2,store.selectedUnit.metric_availability?.methane)}} {{store.selectedUnit.methane_mg_l==null?'':'mg/L'}}
+          </div>
           <div class="vp-kpis">
             <div><small>进水流量</small><strong>{{ formatValue(store.state.total_inflow_m3_d) }}</strong><span>m³/d</span></div>
             <div><small>出水流量</small><strong>{{ formatValue(store.state.total_outflow_m3_d) }}</strong><span>m³/d</span></div>
@@ -244,7 +280,7 @@ onUnmounted(() => store.stopPolling());
           <VirtualPlantScene :key="store.state.replay?.session_id || store.state.data_mode" ref="scene" :layer="layer" />
         </main>
         <aside class="vp-detail-panel">
-          <div class="vp-panel-title"><span>对象详情</span><em>{{ store.selectedUnit?.data_quality_status }}</em></div>
+          <div class="vp-panel-title"><span>对象详情</span><em>{{ statusName(store.selectedUnit?.data_quality_status) }}</em></div>
           <div v-if="store.selectedSensor" class="selected-point" data-testid="selected-point">
             <strong>{{ store.selectedSensor.name }}</strong>
             <span>{{ reading(store.selectedSensor.value, '缺测') }} {{ store.selectedSensor.unit }} · {{ isHeld(store.selectedSensor.sampled_at, store.state.timestamp) ? '沿用 · ' : '' }}{{ store.selectedSensor.quality_code || store.selectedSensor.quality_status }}</span>
@@ -255,9 +291,9 @@ onUnmounted(() => store.stopPolling());
             <div class="vp-object-heading">
               <div>
                 <span :class="`risk-dot risk-${store.selectedUnit.methane_risk}`" />
-                <div><h3>{{ store.selectedUnit.name }}</h3><p>{{ store.selectedConfig.area }} · {{ store.selectedConfig.process_type }}</p></div>
+                <div><h3>{{ store.selectedUnit.name }}</h3><p>{{ store.selectedConfig.area }}</p></div>
               </div>
-              <span :class="`unit-status ${store.selectedUnit.status}`">{{ store.selectedUnit.status }}</span>
+              <span :class="`unit-status ${store.selectedUnit.status}`">{{ statusName(store.selectedUnit.status) }}</span>
             </div>
             <div class="vp-detail-stats">
               <div><small>液位</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level_pct) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
@@ -278,7 +314,7 @@ onUnmounted(() => store.stopPolling());
                 :unit="store.selectedUnit" :running="store.state.running" />
             </section>
             <section v-else class="vp-plant-summary">
-              <div><span>全厂示范排放（CO₂当量）</span><b>{{ plantTotals.emission.toFixed(1) }} kg CO₂e</b></div>
+              <div><span>全厂示范排放</span><b>{{ plantTotals.emission.toFixed(1) }} kg CO₂e</b></div>
               <div><span>登记能耗</span><b>{{ plantTotals.energy.toFixed(1) }} kWh</b></div>
               <div><span>运行单元</span><b>{{ plantTotals.running }} / {{ store.state.units.length }}</b></div>
               <div class="vp-risk-counts"><span v-for="item in riskItems" :key="item.label">{{ item.label }} <b>{{ item.value }}</b></span></div>
@@ -338,9 +374,10 @@ onUnmounted(() => store.stopPolling());
       <section class="vp-bottom-panel">
         <nav>
           <button v-if="store.selectedSensor && isUploaded" :class="{ active: activeBottom === 'point' }" @click="activeBottom = 'point'">测点采样</button>
-          <button :class="{ active: activeBottom === 'trend' }" @click="activeBottom = 'trend'">状态趋势</button>
+          <button :class="{ active: activeBottom === 'trend' }" @click="activeBottom = 'trend'; expanded=true">状态趋势</button>
           <button :class="{ active: activeBottom === 'topology' }" @click="activeBottom = 'topology'">2D工艺拓扑</button>
           <button :class="{ active: activeBottom === 'alarms' }" @click="activeBottom = 'alarms'">告警与事件 <span>{{ alarmCount }}</span></button>
+          <button v-if="activeBottom==='trend'" style="margin-left:auto" @click="expanded=!expanded">{{expanded?'收起趋势':'展开趋势'}}</button>
         </nav>
         <PointHistory v-if="activeBottom === 'point' && store.selectedSensor && isUploaded" />
         <UnitTrendChart v-else-if="activeBottom === 'trend'" />

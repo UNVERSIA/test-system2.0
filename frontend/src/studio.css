@@ -1,0 +1,74 @@
+.module-icon{width:20px;height:20px;flex:none}
+.studio{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.studio .main-sidebar{background:#102e40;width:66px;flex:0 0 66px;padding:0 8px;align-items:center;border:0;overflow:auto;scrollbar-width:none}
+.studio .brand-mark{height:72px;min-height:72px;padding:0;justify-content:center;border:none}
+.studio .brand-dot{width:28px;height:28px;border:4px solid #64e3cf;background:transparent;border-radius:50% 50% 50% 4px;transform:rotate(135deg);box-shadow:inset 0 0 0 4px #102e40,inset 0 0 0 8px #3eaeb8}
+.studio :is(.brand-mark div,.sidebar-section-title,.sidebar-foot,.topbar){display:none}
+.studio .settings-toggle{order:3;margin:12px auto;width:46px;font-size:0;background:transparent;color:#c7dfe9;border:0;padding:4px}
+.studio .settings-toggle:after{content:"⚙";font-size:22px}
+.studio .main-sidebar{padding-bottom:66px}
+.studio .main-nav{width:100%;display:grid;gap:5px;padding:0;flex:none}
+.studio .nav-item{color:#afc9d6;display:flex;align-items:center;justify-content:center;padding:0;height:43px;min-height:0;border:0;background:none;border-radius:10px}
+.studio .nav-item span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.studio .nav-item:hover,.studio .nav-item:focus-visible{color:white;background:#284657}
+.studio .nav-item.active{background:#147975;color:white;box-shadow:none}
+.studio .settings-drawer{left:66px}
+.studio .vp-page{height:100dvh;background:#edf2f6;color:#193748}
+.studio .vp-commandbar{padding:0 18px;flex:0 0 76px;gap:12px;border:0;box-shadow:0 1px 7px #20374712;z-index:8}
+.studio .vp-command-title h2{font-size:18px;margin:4px 0 0}
+.studio .vp-command-title .section-kicker{font-size:12px;font-weight:600;letter-spacing:.08em}
+.studio .vp-page-tools{margin:0 auto;gap:6px}
+.studio .vp-page-tools button,.camera-dock button{font-size:13px;padding:8px 11px;border-radius:7px;border:1px solid #d7e3e9;font-weight:500;cursor:pointer}
+.studio .vp-live-status>div{background:none;border:none;border-left:1px solid #dce7ed;border-radius:0;padding:2px 14px;min-width:58px}
+.studio .vp-live-status small{font-size:12px}
+.studio .vp-live-status b{font-size:15px}
+.studio .vp-live-status .mode-status b{color:#097971!important}
+.studio .vp-main-grid{grid-template-columns:clamp(214px,16vw,265px) minmax(0,1fr) clamp(268px,20vw,350px);gap:10px;margin:10px;border:0;min-height:0}
+.studio :is(.vp-control-panel,.vp-detail-panel,.vp-stage,.vp-bottom-panel){background:white;border:1px solid #dce6eb;border-radius:12px;box-shadow:0 3px 9px #1d4b6110}
+.studio :is(.vp-control-panel,.vp-detail-panel){padding:0 14px 14px;scrollbar-color:#b7cdd7 transparent}
+.studio .vp-control-panel section,.studio .vp-detail-section{padding:16px 0;border-color:#dfebef}
+.studio .vp-panel-title{font-size:14px;margin-bottom:11px}
+.studio .vp-panel-title>span{border-left:3px solid #15988e;padding-left:8px;color:#193747}
+.studio .vp-panel-title em{font-size:11px}
+.studio .vp-detail-panel>.vp-panel-title{margin-top:16px}
+.studio .vp-control-panel :is(label,button,select),.studio .vp-detail-panel :is(label,button,select,input){font-size:13px;border-radius:6px}
+.studio .vp-control-panel :is(p,small),.studio .vp-detail-panel :is(p,small),.studio .vp-plant-summary span{font-size:12px;line-height:1.6}
+.studio .vp-control-panel button.primary,.studio .vp-speed-options button.active{background:#087a76;color:#fff}
+.studio .vp-detail-stats>div,.studio .vp-plant-summary{background:#f1f7fa;border:none;border-radius:8px;padding:10px}
+.studio .vp-detail-stats strong{font-size:14px}
+.studio .vp-stage{display:flex;flex-direction:column}
+.studio .vp-kpis{position:static;display:flex;max-width:none;gap:0;padding:10px 0;background:#153547}
+.studio .vp-kpis>div{flex:1;border-radius:0;background:none;box-shadow:none;padding:0 14px;border:0;border-right:1px solid #385464;backdrop-filter:none}
+.studio .vp-kpis small,.studio .vp-kpis span{color:#bdd5e2;font-size:12px}
+.studio .vp-kpis strong,.studio .vp-kpis span{display:inline-block;margin:3px 5px 0 0}
+.studio .vp-kpis strong{font-size:19px;color:#fff}
+.studio .vp-scene-host{position:relative;flex:1;min-height:0}
+.studio .vp-scene-vignette{background:linear-gradient(#15354725,transparent 20%,transparent 80%,#102e4033);box-shadow:none}
+.studio .vp-unit-label{font-size:12px;padding:4px 7px;background:#fffffff2;border:1px solid #7294a1;border-radius:6px;box-shadow:0 2px 6px #0d304a33}
+.studio .vp-unit-label.selected{background:#046c68;color:white;border-color:white}
+.studio .vp-unit-label.risk-critical{background:#ae2539;color:white}
+.studio .vp-scene-legend{font-size:11px}
+.camera-dock{position:absolute;left:12px;bottom:12px;display:flex;background:#102e40ed;padding:4px;border-radius:9px;z-index:7;box-shadow:0 4px 16px #0d253633}
+.camera-dock button{color:white;background:transparent;border:0;font-size:12px}
+.camera-dock button:hover,.camera-dock button:last-child{background:#087a76}
+.studio .vp-bottom-panel{margin:0 10px 10px;overflow:hidden}
+.studio .vp-bottom-panel>nav{padding-right:70px}
+.studio .vp-bottom-panel>nav button{font-size:13px}
+.studio .vp-page:not(.expanded) .vp-bottom-panel{height:36px;flex-basis:36px}
+.studio .immersive :is(.vp-control-panel,.vp-detail-panel,.vp-bottom-panel){display:none}
+.studio .immersive .vp-main-grid{grid-template-columns:1fr}
+.studio .wanzi-stage-orb{scale:.49;transform:none!important;left:-42px!important;right:auto!important;top:auto!important;bottom:-41px!important}
+@media(max-width:1250px){
+.studio .vp-page-tools button,.studio .vp-live-status>div{padding:5px;font-size:12px}
+.studio .vp-command-title h2{font-size:15px}
+.studio .vp-scene-legend{bottom:62px}
+.studio .vp-kpis>div{padding:0 6px}
+}
+.inspection-readout{position:absolute;top:80px;left:14px;background:#102e40ea;color:#e2f5ff;font-size:13px;padding:11px 16px;border-radius:8px;z-index:7;pointer-events:none}
+.inspection-readout b{color:#82ebd5;font-size:16px}
+.studio .vp-control-panel section>select{width:100%;height:32px;background:white;color:#254654;border:1px solid #bad1db;padding:0 7px}
+.studio .vp-live-status>div{background:transparent!important}
+.studio .vp-plant-summary>div>b{white-space:nowrap}
+.studio .vp-plant-summary>div{gap:4px}
+.studio .vp-stage:has(.inspection-readout) .vp-scene-legend{bottom:68px}
+.studio .vp-commandbar:has(.vp-page-tools [role=dialog]){z-index:25}

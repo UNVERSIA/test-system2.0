@@ -9,6 +9,7 @@ import "./style.css";
 import "./virtual-plant.css";
 import "./data-ingestion.css";
 import "./migration.css";
+import "./studio.css";
 
 const pages = [
   ["3D水厂仿真", "3d"],

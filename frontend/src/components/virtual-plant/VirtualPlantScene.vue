@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { campus, rippleMap } from "./campus";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -63,7 +64,7 @@ const sensorMeshes = new Map<string, THREE.Mesh>();
 const pipeObjects: THREE.Object3D[] = [];
 const mixers: THREE.Mesh[] = [];
 const pumps: THREE.Mesh[] = [];
-const waterMaterials: THREE.MeshStandardMaterial[] = [];
+const normalMap = rippleMap();
 let bubblePoints: THREE.Points | undefined;
 let lastLabelUpdate = 0;
 let cruiseAngle = 0.55;
@@ -117,6 +118,7 @@ function addDetails(group: THREE.Group, id: string, parts: Part[]) {
   });
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(tagged(mesh,id));
+  return mesh;
 }
 function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
   const [sx, sy, sz] = unit.visual_layout.size;
@@ -141,8 +143,8 @@ function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
     const parts: Part[] = [];
     for (const side of [-1,1]) {
       const x = side*(sx/2-0.09), z = side*(sz/2-0.09);
-      parts.push([sx,sy,0.18,0,sy/2,z,unit.visual_layout.color],
-        [0.18,sy,sz-0.36,x,sy/2,0,unit.visual_layout.color],
+      parts.push([sx,sy,0.18,0,sy/2,z,"#b8c5cc"],
+        [0.18,sy,sz-0.36,x,sy/2,0,"#b8c5cc"],
         [sx+0.08,0.1,0.26,0,sy,z,"#a6b7bb"],
         [0.26,0.1,sz,x,sy,0,"#a6b7bb"]);
       for (const y of [sy+0.28,sy+0.52]) {
@@ -152,6 +154,25 @@ function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
       for (let i=1;i<4;i++) parts.push([0.04,0.5,0.04,x,sy+0.26,(sz-0.18)*(i/4-0.5),"#62747c"]);
     }
     parts.push([0.58,0.1,sz,0,sy+0.06,0,"#73878e"]);
+    // Bridge, electrical enclosure, conduit, handrails and wall stiffeners
+    for(const side of [-1,1]){
+      for(let i=0;i<=5;i++){
+        parts.push([.1,sy,.13,(sx-.32)*(i/5-.5),sy/2,side*sz/2,"#c2c8c6"],
+          [.028,.51,.028,side*.27,sy+.37,(sz-.22)*(i/5-.5),"#475b65"]);
+      }
+      parts.push([.04,.045,sz,side*.27,sy+.63,0,"#f5ad31"],
+        [sx,.19,.06,0,.21,side*(sz/2+.03),"#285376"]);
+    }
+    parts.push([.46,.64,.29,.64,sy+.34,sz/2-.13,"#d6dedf"],
+      [.31,.15,.02,.64,sy+.48,sz/2+.023,"#183344"],
+      [.32,.24,.47,0,sy+.23,0,"#20669d"]);
+    for(let j=0;j<3;j++)parts.push([.046,.046,.024,.54+j*.1,sy+.31,sz/2+.023,["#18a675","#ecb447","#d54e43"][j]]);
+    for(let i=0;i<11;i++){
+      parts.push([.36,.028,.015,0,sy+.27+i*.017,.236,"#7296aa"]);
+    }
+    parts.push([.42,.015,.27,.64,sy+.67,sz/2-.12,"#657b83"],
+      [.38,.49,.018,.64,sy+.33,sz/2+.015,"#97a8ae"]);
+    for(let i=0;i<6;i++) parts.push([.21,.009,.03,.64,sy+.13+i*.018,sz/2+.03,"#41596a"]);
     if (unit.id === "mbr_tank") {
       for (let i=0;i<8;i++) parts.push([0.14,sy*0.8,sz*0.58,(i-3.5)*sx/10,sy*0.5,0,"#a2c3cc"]);
     }
@@ -160,10 +181,10 @@ function createTank(group: THREE.Group, unit: UnitConfig, circular = false) {
   const surface = new THREE.Mesh(circular
     ? new THREE.CylinderGeometry(radius-0.16,radius-0.16,0.04,48)
     : new THREE.BoxGeometry(sx-0.36,0.04,sz-0.36),
-    new THREE.MeshStandardMaterial({color:0x168da9,transparent:true,opacity:0.78,roughness:0.23,metalness:0.1}));
+    new THREE.MeshStandardMaterial({color:0x097786,transparent:true,opacity:0.91,roughness:0.29,metalness:0.04}));
   group.add(tagged(surface,unit.id));
   waterSurfaces.set(unit.id,surface);
-  waterMaterials.push(surface.material);
+  surface.material.normalMap = normalMap;
   return base;
 }
 function createChannel(group: THREE.Group, unit: UnitConfig) {
@@ -236,6 +257,7 @@ function createBuilding(
     [sx*0.31,sy*0.55,0.09,0,sy*0.275,sz/2+0.05,"#384c59"],
     [sx*0.42,0.06,0.48,0,sy*0.56,sz/2+0.17,"#b4c7cc"],
   ];
+  for(let i=0;i<22;i++)parts.push([.04,.06,sz-.16,sx*(i/22-.48),sy+.24,0,"#8195a0"]);
   for(let i=1;i<9;i++) parts.push([sx*0.29,0.025,0.04,0,sy*i*0.058,sz/2+0.11,"#a5b7bf"]);
   for(const sign of [-1,1]) {
     for (let i=0;i<4;i++) {
@@ -299,6 +321,13 @@ function createEquipment(group: THREE.Group, unit: UnitConfig) {
       unit.visual_layout.size[1] + 0.5,
       0,
     );
+    // Support the drive independently of the rotating part.
+    const [x,y,z]=mesh.position.toArray();
+    addDetails(group,unit.id,[
+      [.74,.1,.72,x,y-.34,z,"#455461"],
+      [.14,.54,.16,x-.26,y-.54,z,"#718591"],
+      [.14,.54,.16,x+.26,y-.54,z,"#718591"]
+    ]);
     mesh.castShadow = true;
     group.add(mesh);
     equipmentMeshes.set(item.id, mesh);
@@ -312,7 +341,7 @@ function createSensors(group: THREE.Group, unit: UnitConfig) {
   points.forEach((sensor, index) => {
     const beacon = tagged(
       new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 14, 14),
+        new THREE.BoxGeometry(.175,.106,.066),
         new THREE.MeshStandardMaterial({
           color: 0x7de4d6,
           emissive: 0x28685f,
@@ -325,9 +354,16 @@ function createSensors(group: THREE.Group, unit: UnitConfig) {
     ) as THREE.Mesh;
     beacon.position.set(
       unit.visual_layout.size[0] * ((index % columns + 0.5) / columns - 0.5) * 0.72,
-      unit.visual_layout.size[1] + 0.88,
-      unit.visual_layout.size[2] * (Math.floor(index / columns) / columns - 0.24) * 0.65,
+      unit.visual_layout.size[1] + 0.82,
+      Math.floor(index / columns)%2===0 ? -.5*unit.visual_layout.size[2]+.24 : .5*unit.visual_layout.size[2]-.1,
     );
+    const {x,y,z}=beacon.position;
+    const mount=addDetails(group,unit.id,[
+      [.036,.78,.036,x,y-.48,z-.08,"#526476"],
+      [.26,.19,.13,x,y,z-.08,"#354754"],
+      [.29,.021,.18,x,y+.1,z-.08,"#dfe7eb"]
+    ]);
+    tagged(mount,unit.id,"sensor",sensor.id);
     group.add(beacon);
     sensorMeshes.set(sensor.id, beacon);
   });
@@ -455,7 +491,7 @@ function buildBubbles() {
     geometry,
     new THREE.PointsMaterial({
       color: 0xb9f7ff,
-      size: 0.09,
+      size: 0.045,
       transparent: true,
       opacity: 0.75,
     }),
@@ -569,14 +605,14 @@ function updateLabels() {
     };
   });
   const h = readings.value.size ? 23 : 14;
-  const reserved = [{ x:82, y:56, half:82, h:56 }, { x:width-136, y:height-18, half:136, h:18 }];
+  const reserved = [{ x:154, y:height-28, half:154, h:28 }, { x:width-136, y:height-18, half:136, h:18 }];
   // Keep the selected unit nearest its projection, then clear nearby labels.
   for (const label of [...projected].sort((a,b) =>
       Number(b.id === store.selectedUnitId) - Number(a.id === store.selectedUnitId))) {
     if (!label.visible) continue;
     label.anchorX = label.x;
     label.anchorY = label.y + 10;
-    const half = Math.max(15 + label.name.length * 5.5, (readings.value.get(label.id)?.length || 0) * 4 + 14);
+    const half = Math.max(15 + label.name.length * 6.5, (readings.value.get(label.id)?.length || 0) * 4 + 14);
     let placed = false;
     for (let ring=0; ring<=10 && !placed; ring++) {
       const steps = Math.max(1,ring*8);
@@ -629,17 +665,30 @@ function pick(event: PointerEvent) {
     store.selectSensor(data.unitId, data.objectId);
   else void store.selectUnit(data.unitId);
 }
+function inspect() {
+  const cfg=store.selectedConfig?.visual_layout;
+  if(!cfg) return;
+  store.autoCruise=false;
+  const [x,,z]=cfg.position, [w,h,d]=cfg.size;
+  controls.target.set(x,h*.86,z);
+  const tank=cfg.structure.includes("tank");
+  camera.position.set(x+w*.34,h+(tank?1.38:1.12),z+d*.5+(tank ? .94 : 3.8));
+  controls.update();
+}
 function resetView() {
-  camera.position.set(24, 23, 30);
+  store.autoCruise=false;
+  camera.position.set(12, 27, 34);
   controls.target.set(0, 0, -2);
   controls.update();
 }
 function topView() {
+  store.autoCruise=false;
   camera.position.set(0, 42, 0.1);
   controls.target.set(0, 0, 0);
   controls.update();
 }
 function birdView() {
+  store.autoCruise=false;
   camera.position.set(26, 24, 30);
   controls.target.set(0, 0, -2);
   controls.update();
@@ -658,13 +707,13 @@ function focusUnit() {
   updateLabels();
 }
 watch(() => store.focusRequest, count => { if (count) focusUnit(); });
-defineExpose({ resetView, topView, birdView, focusUnit });
+defineExpose({ inspect, resetView, topView, birdView, focusUnit });
 
 function initializeScene() {
   if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf1f6f7);
-  scene.fog = new THREE.FogExp2(0xf1f6f7, 0.012);
+  scene.background = new THREE.Color(0xc8e5f9);
+  scene.fog = new THREE.FogExp2(0xc8e5f9, 0.010);
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 160);
   renderer = new THREE.WebGLRenderer({
     canvas: canvas.value,
@@ -677,29 +726,20 @@ function initializeScene() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.minDistance = 12;
+  controls.minDistance = 1.5;
   controls.maxDistance = 70;
   controls.maxPolarAngle = Math.PI * 0.48;
   resetView();
-  scene.add(new THREE.HemisphereLight(0xbfe9ff, 0x25313b, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 3);
-  sun.position.set(16, 28, 12);
+  scene.add(new THREE.HemisphereLight(0xe3f3ff, 0x465763, 1.95));
+  const sun = new THREE.DirectionalLight(0xfff2da, 2.65);
+  sun.position.set(-15, 24, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left:-26, right:26, top:24, bottom:-24, far:75 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.025;
   scene.add(sun);
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(48, 32),
-    material("#dcebed"),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-  const grid = new THREE.GridHelper(48, 24, 0xafcace, 0xd7e5e7);
-  grid.position.y = 0.015;
-  scene.add(grid);
+  campus(scene);
   buildScene();
   updateVisualState();
   resizeObserver = new ResizeObserver(resize);
@@ -715,9 +755,7 @@ function initializeScene() {
     lastFrame = frameTime;
     if (store.animationEnabled) {
       const t = performance.now() * 0.001;
-      waterMaterials.forEach(
-        (mat, index) => (mat.opacity = 0.64 + Math.sin(t * 1.4 + index) * 0.08),
-      );
+      normalMap.offset.set(t*.031,t*.019);
       mixers.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.y += dt * 2; });
       pumps.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.z += dt * 0.7; });
       pipeObjects.forEach((item) => {
@@ -734,7 +772,9 @@ function initializeScene() {
           .position as THREE.BufferAttribute;
         for (let i = 0; i < position.count; i++) {
           let y = position.getY(i) + dt * 0.45;
-          if (y > 2.6) y = 0.2;
+          const surface=waterSurfaces.get(i<70?"aerobic_tank":"mbr_tank");
+          if(!surface?.visible)y=-1;
+          else if(y<0 || y>surface.position.y+.02)y=Math.min(.2,surface.position.y);
           position.setY(i, y);
         }
         position.needsUpdate = true;
@@ -781,6 +821,7 @@ onUnmounted(() => {
   resizeObserver?.disconnect();
   canvas.value?.removeEventListener("pointerdown", beginPick);
   canvas.value?.removeEventListener("pointerup", pick);
+  normalMap.dispose();
   controls?.dispose();
   scene?.traverse((object) => {
     const mesh = object as THREE.Mesh;

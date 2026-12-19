@@ -118,9 +118,21 @@ function exportAssistant() {
   settings.status = "历史对话已导出";
 }
 onMounted(checkHealth);
+const icons=[
+"M12 2 2 7v10l10 5 10-5V7L12 2M2 7l10 5 10-5M12 12v10",
+"M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4",
+"M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
+"M12 2Q5 10 5 14a7 7 0 0 0 14 0Q19 10 12 2M9 14q0 3 3 3",
+"M4 3h16v18H4zM8 8h8M8 12h8M8 16h4",
+"M3 6h5m4 0h9M3 17h11m4 0h3M8 4h4v4H8zM14 15h4v4h-4z",
+"M2 18l7-8 4 4 8-10M15 4h6v6",
+"M4 20V9M12 20V4M20 20v-7",
+"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+"M3 6h18v13H9l-5 3V6M8 11v2m8-2v2M12 6V2",
+"M8 2h8M10 2v7L4 20q-1 2 2 2h12q3 0 2-2L14 9V2M8 14h8"]
 </script>
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{studio: route.path === '/3d'}">
     <aside class="main-sidebar">
       <div class="brand-mark">
         <span class="brand-dot" />
@@ -129,17 +141,16 @@ onMounted(checkHealth);
         </div>
       </div>
       <div class="sidebar-section-title">系统导航</div>
-      <button class="settings-toggle" @click="settingsOpen = true">数据输入与设置</button>
+      <button class="settings-toggle" title="数据输入与设置" aria-label="数据输入与设置" @click="settingsOpen = true">数据输入与设置</button>
       <nav class="main-nav" aria-label="系统导航">
         <button
           v-for="page in pages"
           :key="page.path"
-          class="nav-item"
+          class="nav-item" :title="page.title"
           :class="{ active: route.path === page.path }"
           @click="router.push(page.path)"
         >
-          <span class="nav-index">{{ page.glyph }}</span
-          ><span>{{ page.title }}</span>
+          <svg class="module-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="icons[Number(page.glyph)-1]"/></svg><span>{{ page.title }}</span>
         </button>
       </nav>
       <div class="sidebar-foot"><span class="pulse-dot" />实时监控工作台</div>
