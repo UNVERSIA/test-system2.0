@@ -142,3 +142,9 @@ python backend/research/station_package.py
 ## 2026-12-20 · 首站数据预检
 
 管理员进入数据接入 → 接入预检。后端 POST /api/virtual-plant/monitor/preflight?register_bytes=N，原始台账字节接原始 CSV 字节，各不超过 1 MiB。schema 为 gateway-readiness-v1。两份文件在内存处理，接口不修改采集状态。命令行见 GATEWAY.md。报告里的问题数包括整批、测点和出口，不能直接当作异常测点数。合成验收检查 400 条格式问题叠加 1 条出口阻断，明细最多 300 条。
+
+## 2026-12-20 · 交付优先级
+
+交付基准 ab1450c2f5a0。优先处理会影响安装、授权接入、数值正确性、归档恢复和试点验收的问题。新界面和模型研究排在其后。安装后先用 Demo.cmd 走演示，正式站点按 START.md 单独部署。演示端口 8018，正式本机端口 8000，禁止共用数据。开发机可用 work/W03/runtime/Scripts/python.exe -I -B backend/research/check_demo.py work/W03 验证合成服务，随后用 python backend/research/station_check.py --installed work/W03 复核角色和恢复。
+
+backend/tests/shadow_week.py 用模拟时间按小时逐点生成七天合成记录，实际调用四种预测方法，写入 work/shadow-week.json。网关浏览器测试中一项回放该文件，另一项实时读写专用合成网关，校验按期发出、提前量和导出。不要把合成误差用于描述厂站能力。

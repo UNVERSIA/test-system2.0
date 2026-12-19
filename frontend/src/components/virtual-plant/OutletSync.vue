@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from "vue"
+import ShadowPeriod from './ShadowPeriod.vue'
 import {api,identity} from "../../api"
 type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
 type Trial={target:string;issued:string;lead_s:number;status:string;train_count:number
@@ -66,6 +67,8 @@ function save(){
     </div>
     <details class="trial" v-if="audit.shadow" data-testid="trial">
       <summary>只读试预测 · {{audit.shadow.cadence_s}} 秒　已核对 {{audit.shadow.scored}} / {{audit.shadow.trials.length}}</summary>
+      <ShadowPeriod v-if="revision && checked && (!identity || identity.role==='admin')" :revision="revision"
+        :tag="audit.inputs[0].tag" :checked="checked"/>
       <p v-if="audit.shadow.failed" class="stop">最近一次后台计算异常，请核对运行环境。</p>
       <details v-if="coverage" class="coverage" data-testid="coverage">
         <summary>按期发出 {{coverage.issued}} / {{coverage.due}}　{{coverage.due?(100*coverage.issued/coverage.due).toFixed(1)+'%':'等待首期'}}</summary>

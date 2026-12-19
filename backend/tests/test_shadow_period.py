@@ -1,0 +1,75 @@
+import json
+import sqlite3
+from contextlib import closing
+from datetime import timedelta
+
+import pytest
+from pydantic import ValidationError
+
+from app.data_ingestion import gas, shadow_period as period
+from test_shadow import trial, enabled
+from test_gateway_outlet import NOW, setup, sample
+
+
+def query(gw, **kwargs):
+    values = dict(tag="TG-01",revision=gw.key,start=NOW.date(),end=NOW.date())
+    return period.Query(**{**values,**kwargs})
+
+
+def test_read_live_and_skip_future_and_unmatched(tmp_path):
+    gw = trial(tmp_path)
+    q = query(gw)
+    before = period.report(gw,q)
+    assert before["total"]["due"]==3 and before["total"]["issued"]==0
+    sample(gw,241,(240,)*4)
+    total = period.report(gw,q)["total"]
+    assert total["issued"]==total["scored"]==1 and total["paired"]==0
+    assert total["unissued"]==3 and total["metrics"]=={}
+    assert total["min_lead_s"]==58
+    with pytest.raises(ValueError):
+        period.report(gw,query(gw,revision="0"*64))
+    with pytest.raises(ValidationError):
+        query(gw,end=NOW.date()+timedelta(days=31))
+    with pytest.raises(ValidationError):
+        query(gw,min_lead_s=-1)
+
+
+def test_month_grid_midnight_pagination_and_matched_metrics(tmp_path):
+    gw = setup(tmp_path,enabled)
+    # First target falls exactly at midnight in UTC+8.
+    origin = NOW + timedelta(hours=15,minutes=59)
+    sample(gw,57541,(57540,)*4)
+    checked = origin+timedelta(minutes=305)
+    with closing(sqlite3.connect(gw.database)) as db, db:
+        db.execute("UPDATE shadow_schedule SET checked=?",(checked.isoformat(),))
+        for i in range(1,306):
+            if i==4:
+                continue
+            target = origin+timedelta(minutes=i,seconds=int(i==3))
+            issued = target-timedelta(seconds=10 if i==2 else 40)
+            status = {5:"missing",6:"invalid"}.get(i,"scored")
+            forecast = dict(protocol="outlet-shadow-v1",formula="older" if i==8 else gas.VERSION,
+                            estimates=dict(persistence=0.,rolling_mean=4.,residual_forest=1.,relative_forest=3.))
+            result = dict(kg_ch4_h=2.,checked=(checked+timedelta(seconds=int(i==7))).isoformat())
+            db.execute("INSERT INTO shadow_trials VALUES(?,?,?,?,?,?,?)",
+                       (gw.key,"GAS-01",target.isoformat(),issued.isoformat(),json.dumps(forecast),
+                        status,json.dumps(result)))
+    q = query(gw,end=NOW.date()+timedelta(days=1),min_lead_s=30)
+    r = period.report(gw,q)
+    t = r["total"]
+    assert r["days"][0]["due"]==0 and r["days"][1]["due"]==305
+    assert t["due"]==305 and t["issued"]==303 and t["off_grid"]==1 and t["unissued"]==2
+    assert t["pending"]==t["missing"]==t["invalid"]==t["incompatible"]==1
+    assert t["timely"]==302 and t["paired"]==299 and t["eligible"]==298
+    assert t["metrics"]["persistence"]==dict(mae=2.,rmse=2.,bias=-2.)
+    assert t["metrics"]["relative_forest"]==dict(mae=1.,rmse=1.,bias=1.)
+    assert period.report(gw,query(gw))["total"]["due"]==0
+    assert period.report(gw,q.model_copy(update={"min_lead_s":41}))["total"]["metrics"]=={}
+
+
+def test_actual_grid_across_days_and_missing_target(tmp_path):
+    gw=trial(tmp_path)
+    sample(gw,86401,(86400,)*4)
+    report=period.report(gw,query(gw,end=NOW.date()+timedelta(days=1)))
+    assert [r["due"] for r in report["days"]]==[959,481]
+    assert report["total"]["missing"]==1 and report["total"]["unissued"]==1439

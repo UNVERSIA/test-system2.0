@@ -24,6 +24,10 @@ def package():
     for doc in ("ACCESS","GATEWAY","RECOVERY","INSPECTION","STATION","PILOT_PLAN","OFFLINE"):
         files[f"docs/{doc}.md"]=ROOT/f"docs/{doc}.md"
     files["station.py"]=Path(__file__).with_name("station_runtime.py")
+    files["Demo.cmd"]=Path(__file__).with_name("Demo.cmd")
+    files["station_demo.py"]=Path(__file__).with_name("station_demo.py")
+    files["demo-outlet.json"]=ROOT/"data/demo/gateway-outlet.json"
+    files["START.md"]=ROOT/"docs/START.md"
     lock=ROOT/"backend/station-win310.lock"
     files["backend/station-win310.lock"]=lock
     hashes={s.split("sha256:")[1] for s in lock.read_text("ascii").splitlines() if s}

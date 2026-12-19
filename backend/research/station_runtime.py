@@ -44,7 +44,7 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "verify", "serve"])
+    parser.add_argument("action", choices=["install", "verify", "serve", "demo"])
     arg = parser.parse_args().action
     if sys.version_info[:2] != (3,10) or sysconfig.get_platform() != "win-amd64" or sys.implementation.name!="cpython":
         raise SystemExit("Requires Windows x64 CPython 3.10")
@@ -74,6 +74,12 @@ def main():
         return
     if not ready.exists() or ready.read_text("ascii")!=digest(ROOT/"bundle.json"):
         raise SystemExit("No completed installation for this bundle")
+    if arg=="demo":
+        try:
+            run(str(ROOT/"station_demo.py"))
+        except KeyboardInterrupt:
+            pass
+        return
     run("-m","uvicorn","app.station:app","--app-dir",".","--host","127.0.0.1","--port","8000","--workers","1")
 
 

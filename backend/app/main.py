@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / "GitHub"
 load_dotenv(ROOT / "backend" / ".env")
 from . import storage
-from .data_ingestion import gateway_batch, monitor, preflight
+from .data_ingestion import gateway_batch, monitor, preflight, shadow_period
 if str(GITHUB) not in sys.path:
     sys.path.insert(0, str(GITHUB))
 
@@ -126,6 +126,19 @@ async def gateway_preflight(request: Request, register_bytes: int = Query(ge=1, 
     policy = getattr(app.state,"access",None)
     return await run_in_threadpool(preflight.inspect, bytes(body[:register_bytes]), bytes(body[register_bytes:]),
                                    {u.id for u in virtual_plant.demo.config.units}, policy.site if policy else None)
+
+
+@app.post("/api/virtual-plant/monitor/shadow-period")
+def period_review(payload: shadow_period.Query):
+    collector = getattr(app.state, "monitor", None)
+    if not collector:
+        raise HTTPException(409, "网关不可用")
+    try:
+        return shadow_period.report(collector, payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (OSError, monitor.sqlite3.Error, KeyError, TypeError) as exc:
+        raise HTTPException(503, "试预测记录不可用，请核查网关缓存") from exc
 
 
 @app.post("/api/virtual-plant/monitor/archive")
