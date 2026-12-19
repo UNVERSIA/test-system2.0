@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import uuid
 from pathlib import Path
 from typing import BinaryIO, Any
 
 import pandas as pd
 
+from .archive import artifact_hashes
 from .mapping import NormalizationResult, missing_fields, normalize_records, suggest_mappings
 from .provenance import (
     DATA_ROOT, MAX_UPLOAD_BYTES, PROCESSED, QUARANTINE, RUNTIME_MAPPINGS,
@@ -139,6 +141,8 @@ class IngestionService:
         if not mapping_path.exists():
             raise ValueError("请先保存字段映射")
         request = MappingRequest.model_validate_json(mapping_path.read_text(encoding="utf-8"))
+        if sha256_file(source_path(manifest)) != manifest.sha256:
+            raise ValueError("原始文件已变化，请重新导入")
         frame, _, _ = self._frame(manifest, request.sheet_name, request.header_rows)
         return normalize_records(frame, request.mappings, request.timestamp_column, request.timezone, request.header_rows)
 
@@ -166,6 +170,7 @@ class IngestionService:
             pd.DataFrame([{"source_row": item.source_row, "reason": item.reason, "raw": json.dumps(item.raw, ensure_ascii=False, default=str)} for item in normalization.quarantine]).to_csv(quarantine / "rows.csv", index=False, encoding="utf-8-sig")
         manifest = load_manifest(import_id)
         manifest.status = "audited"
+        manifest.audit_checksums = artifact_hashes(import_id, pending=True)
         manifest.audit_grade = report.grade
         save_manifest(manifest)
         return report
@@ -179,10 +184,14 @@ class IngestionService:
             return QualityReport.model_validate_json(path.read_text(encoding="utf-8"))
         return path
 
-    def standardize(self, import_id: str) -> StandardizeResponse:
+    def standardize(self, import_id: str, site: str | None = None) -> StandardizeResponse:
         manifest = load_manifest(import_id)
-        if manifest.status not in {"audited", "standardized"}:
+        if manifest.status not in {"audited", "standardized"} or not manifest.audit_checksums:
             self.audit(import_id)
+            manifest = load_manifest(import_id)
+        if (artifact_hashes(import_id, pending=True) != manifest.audit_checksums or
+                sha256_file(source_path(manifest)) != manifest.sha256):
+            raise ValueError("文件自审计后已变化，请重新审计或重新导入")
         report = self.audit_report(import_id)
         records = json.loads((processed_dir(import_id) / "normalized.pending.json").read_text(encoding="utf-8"))
         if not records:
@@ -190,6 +199,13 @@ class IngestionService:
         target = processed_dir(import_id)
         atomic_json(target / "normalized.json", records)
         pd.DataFrame(records).to_csv(target / "normalized.csv", index=False, encoding="utf-8-sig")
+        if site is not None:
+            manifest.site = site.strip() or "未分配"
+        manifest.revision = uuid.uuid4().hex
+        manifest.record_count = len(records)
+        manifest.first_sample = pd.Timestamp(records[0]["timestamp"]).to_pydatetime()
+        manifest.last_sample = pd.Timestamp(records[-1]["timestamp"]).to_pydatetime()
+        manifest.checksums = artifact_hashes(import_id)
         manifest.status = "standardized"
         save_manifest(manifest)
         return StandardizeResponse(import_id=import_id, standardized_records=len(records), output_path=str(target / "normalized.csv"), audit_report_path=str(target / "audit.html"), grade=report.grade, ready_for_replay=True)

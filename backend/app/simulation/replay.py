@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import copy
-from collections import defaultdict
+from collections import defaultdict, deque
+from itertools import islice
+from app.data_ingestion.archive import save_bookmark
+from app.data_ingestion.schemas import ImportManifest
 import threading
 import time
 import uuid
@@ -41,6 +44,9 @@ class ReplayEngine:
 
     def __init__(self, config: PlantConfig, import_id: str, records: list[NormalizedRecord], report: QualityReport, start: datetime | None = None, end: datetime | None = None):
         self._lock = threading.RLock()
+        self.batch: ImportManifest | None = None
+        self._saved_index = None
+        self._save_failed = False
         self.config = config
         self.import_id = import_id
         self.session_id = uuid.uuid4().hex[:16]
@@ -71,7 +77,7 @@ class ReplayEngine:
         self.alarms: list[AlarmState] = []
         self.events: list[AlarmState] = []
         self._latest: dict[tuple[str, ...], NormalizedRecord] = {}
-        self.history_by_unit: dict[str, list[HistoryPoint]] = {unit.id: [] for unit in config.units}
+        self.history_by_unit: dict[str, deque[HistoryPoint]] = {}
         self._rebuild(0)
 
     def _blank_units(self) -> dict[str, UnitState]:
@@ -190,13 +196,19 @@ class ReplayEngine:
             self.history_by_unit[unit_id].append(point)
 
     def _rebuild(self, index: int) -> None:
-        self.index = max(0, min(index, len(self.timestamps) - 1))
+        target = max(0, min(index, len(self.timestamps) - 1))
+        if self.units and target >= self.index:
+            self._advance_frames(self.index + 1, target)
+            return
         self.units = self._blank_units()
         self.alarms = []
         self.events = []
         self._latest = {}
-        self.history_by_unit = {unit.id: [] for unit in self.config.units}
-        for position in range(self.index + 1):
+        self.history_by_unit = {unit.id: deque(maxlen=1000) for unit in self.config.units}
+        self._advance_frames(0, target)
+
+    def _advance_frames(self, start: int, target: int) -> None:
+        for position in range(start, target + 1):
             timestamp = self.timestamps[position]
             self.index = position
             for item in self._by_timestamp[timestamp]:
@@ -226,6 +238,13 @@ class ReplayEngine:
             if advance_clock:
                 self._advance_realtime()
             timestamp = self.timestamps[self.index]
+            if self.batch and self.batch.revision and self._saved_index != self.index:
+                try:
+                    save_bookmark(self.batch, self.range_start, self.range_end, timestamp)
+                    self._saved_index = self.index
+                    self._save_failed = False
+                except (OSError, ValueError, KeyError):
+                    self._save_failed = True
             counts = {name: 0 for name in ("normal", "attention", "high", "critical", "unknown")}
             for unit in self.units.values():
                 counts[unit.methane_risk] += 1
@@ -240,7 +259,9 @@ class ReplayEngine:
                 methane_risk_counts=counts,
                 disclaimer="UPLOADED离线回放：仅显示上传记录；缺失指标不补零、不混入DEMO值，不代表实时运行",
                 timestamp=timestamp,
-                replay={"session_id": self.session_id, "import_id": self.import_id, "start": self.range_start, "end": self.range_end, "index": self.index, "total_timestamps": len(self.timestamps), "anomaly_timestamps": self.anomaly_timestamps, "quality_grade": self.report.grade},
+                replay={"site": self.batch.site if self.batch else "未分配",
+                        "progress_saved": self._saved_index == self.index and not self._save_failed,
+                        "session_id": self.session_id, "import_id": self.import_id, "start": self.range_start, "end": self.range_end, "index": self.index, "total_timestamps": len(self.timestamps), "anomaly_timestamps": self.anomaly_timestamps, "quality_grade": self.report.grade},
                 events=copy.deepcopy(self.events[-100:]),
             )
 
@@ -293,7 +314,9 @@ class ReplayEngine:
     def history(self, unit_id: str, limit: int = 240) -> list[HistoryPoint]:
         if unit_id not in self.history_by_unit:
             raise KeyError(unit_id)
-        return copy.deepcopy(self.history_by_unit[unit_id][-limit:])
+        with self._lock:
+            recent = list(islice(reversed(self.history_by_unit[unit_id]), limit))
+            return copy.deepcopy(recent[::-1])
 
     def unit_detail(self, unit_id: str) -> UnitDetailResponse:
         config = next((item for item in self.config.units if item.id == unit_id), None)

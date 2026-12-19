@@ -165,7 +165,8 @@ onUnmounted(() => store.stopPolling());
               <p class="vp-hint">{{ store.scenario?.description }}</p>
             </template>
             <div v-else class="vp-replay-notice">
-              上传数据只读回放，不运行示范场景、动力学模型或设备控制。
+              <strong>{{ store.state.replay?.site }} · {{ store.state.replay?.progress_saved ? "进度已保存" : "进度未保存" }}</strong>
+              <p>上传数据只读回放，不运行示范场景、动力学模型或设备控制。</p>
               <button @click="store.switchDemo">切回 DEMO</button>
             </div>
             <div class="vp-control-buttons">

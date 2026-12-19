@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from app.data_ingestion.schemas import NormalizedRecord, QualityReport, ReplaySessionResponse
+from app.data_ingestion.schemas import ImportManifest, Bookmark, NormalizedRecord, QualityReport, ReplaySessionResponse
 
 from .engine import SimulationEngine
 from .replay import ReplayEngine
@@ -91,8 +91,16 @@ class VirtualPlantService:
             raise ValueError("请先切回DEMO再恢复快照")
         return self.demo.restore_snapshot(snapshot_id)
 
-    def create_replay(self, import_id: str, records: list[NormalizedRecord], report: QualityReport, start: datetime | None = None, end: datetime | None = None) -> ReplaySessionResponse:
+    def create_replay(self, import_id: str, records: list[NormalizedRecord], report: QualityReport, start: datetime | None = None, end: datetime | None = None, *,
+                      batch: ImportManifest | None = None, bookmark: Bookmark | None = None) -> ReplaySessionResponse:
+        if bookmark:
+            start, end = bookmark.start, bookmark.end
         engine = ReplayEngine(self.demo.config, import_id, records, report, start, end)
+        if bookmark:
+            if bookmark.timestamp not in engine.timestamps:
+                raise ValueError("保存的回放时刻不存在，请从头打开")
+            engine.seek(timestamp=bookmark.timestamp)
+        engine.batch = batch
         self.replay_engine = engine
         return engine.session_info()
 

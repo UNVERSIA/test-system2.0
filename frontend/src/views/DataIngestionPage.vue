@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import ReplayArchive from "../components/virtual-plant/ReplayArchive.vue";
 import { useRouter } from "vue-router";
 import { api } from "../api";
 import { useVirtualPlantStore } from "../stores/virtualPlant";
@@ -33,6 +34,7 @@ const timestampColumn = ref("");
 const timezone = ref("Asia/Shanghai");
 const headerRows = ref(1);
 const selectedSheet = ref("");
+const site = ref("");
 const plantId = ref("demo-virtual-plant-v1");
 const mappingName = ref("deidentified-default-v2-1");
 const startTime = ref("");
@@ -165,7 +167,7 @@ async function runAudit() {
 async function standardize() {
   busy.value = true; error.value = "";
   try {
-    standardized.value = (await api.post("/virtual-plant/ingestion/standardize", { import_id: manifest.value.import_id })).data;
+    standardized.value = (await api.post("/virtual-plant/ingestion/standardize", { import_id: manifest.value.import_id, site: site.value.trim() || "未分配" })).data;
     notice.value = `已导出 ${standardized.value.standardized_records} 条标准化记录，可进入离线回放。`;
     go(10);
   } catch (reason) { error.value = errorMessage(reason); } finally { busy.value = false; }
@@ -202,7 +204,7 @@ onMounted(() => plant.initialize());
 <template>
   <section class="ingestion-page" data-testid="data-ingestion-workbench">
     <header class="ingestion-heading">
-      <div><span class="section-kicker">V2.1 / DATA READINESS</span><h2>真实数据接入准备与离线回放</h2><p>上传数据仅用于本地接入验证；未经确认不会标记为真实水厂数据，也不会进入Git。</p></div>
+      <div><span class="section-kicker">DATA / REPLAY</span><h2>运行数据接入与历史回放</h2><p>数据保存在本机。请选择已获授权、已脱敏的文件，或继续查看历史批次。</p></div>
       <div class="ingestion-mode"><small>当前数据模式</small><strong data-testid="current-data-mode">{{ plant.state?.data_mode || "DEMO" }}</strong><span>{{ manifest?.source_classification || "NO_REAL_DATA_AVAILABLE" }}</span></div>
     </header>
 
@@ -225,8 +227,9 @@ onMounted(() => plant.initialize());
         <section v-if="currentStep === 1" class="ingestion-card">
           <div class="card-heading"><span>01</span><div><h3>上传脱敏运行数据</h3><p>支持CSV / XLSX，最大25 MiB；拒绝XLSM、宏、可执行文件和路径穿越文件名。</p></div></div>
           <label class="ingestion-file"><input data-testid="ingest-file-input" type="file" accept=".csv,.xlsx" @change="selectedFile"><strong>{{ file?.name || "选择 CSV 或 XLSX 文件" }}</strong><small>{{ file ? `${(file.size / 1024).toFixed(1)} KiB` : "中文或英文表头 · 宽表或长表 · 多Sheet" }}</small></label>
-          <div class="privacy-note"><strong>NO_REAL_DATA_AVAILABLE</strong><p>本轮仓库未发现真实水厂时序数据。可使用随附脱敏合成样例验证闭环；样例不代表任何实际水厂。</p></div>
+          <div class="privacy-note"><strong>数据来源须核实</strong><p>可使用随附合成样例验证流程。上传文件与历史批次的来源需要单独核实。</p></div>
           <button class="ingestion-primary" data-testid="upload-button" :disabled="busy || !file" @click="upload">{{ busy ? "正在安全上传…" : "上传并保留原始文件" }}</button>
+          <ReplayArchive :disabled="busy" />
         </section>
 
         <section v-else-if="currentStep === 2" class="ingestion-card">
@@ -238,6 +241,8 @@ onMounted(() => plant.initialize());
 
         <section v-else-if="currentStep === 3" class="ingestion-card">
           <div class="card-heading"><span>03</span><div><h3>选择水厂配置</h3><p>配置只提供脱敏工艺单元、设备和拓扑，不向UPLOADED模式注入DEMO初值。</p></div></div>
+          <label class="ingestion-select-label">归档厂站<input v-model.trim="site" maxlength="64" placeholder="使用脱敏代号，如北区一厂" /></label>
+          <small>厂站仅用于归档检索，不改变工艺拓扑。留空归入未分配。</small>
           <label class="ingestion-select-label">水厂配置<select v-model="plantId"><option value="demo-virtual-plant-v1">寻清问碳示范配置（仅拓扑与单元字典）</option></select></label>
           <dl class="ingestion-definition"><dt>工艺单元</dt><dd>{{ plant.config?.units.length || 16 }} 个</dd><dt>工艺连接</dt><dd>{{ plant.config?.connections.length || 18 }} 条</dd><dt>数据模式</dt><dd>确认标准化后切换为UPLOADED</dd></dl>
           <button class="ingestion-primary" @click="go(4)">确认配置并检查映射</button>

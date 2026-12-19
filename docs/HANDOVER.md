@@ -13,3 +13,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 按工艺单元、指标、设备、位置、原始点位分开。长表请提供测点和测点位置，宽表默认采用列名。多测点无默认代表值，单元层显示测点计数，在采样记录中查看明细。旧记录不能反推缺失的源单位与标识。单出口接口见 [试算说明](GAS_RATE.md)。
 
 后续开发使用 G 盘，origin 指向 https://github.com/UNVERSIA/test-system2.0.git 。迁移前副本不再同步。G 盘卷有修复警告，运行数据与私有配置必须另有可靠备份。
+
+## 历史回放交接
+
+[归档操作和接口](ARCHIVE.md)。后端入口 backend/app/data_ingestion/archive.py，状态与增量回放在 backend/app/simulation/replay.py。前端为 ReplayArchive.vue 和 VirtualPlantPage.vue。用临时目录的 test_archive_restart_range_integrity_and_revision 验证重建服务后的恢复和损坏处理。test_incremental_replay_history_limit_and_rewind 验证长序列。V2.1 浏览器测试包含按厂站及批次检索和断点续播。当前只支持可信单机，不要把厂站标签当作访问控制。

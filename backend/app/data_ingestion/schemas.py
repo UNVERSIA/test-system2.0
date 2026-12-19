@@ -10,7 +10,27 @@ Severity = Literal["info", "warning", "critical"]
 Availability = Literal["ok", "no_record", "no_sensor"]
 
 
+class StandardizeRequest(BaseModel):
+    import_id: str
+    site: str | None = Field(default=None, max_length=64, pattern=r"^[^\x00-\x1f]+$")
+
+
+class Bookmark(BaseModel):
+    revision: str
+    start: datetime
+    end: datetime
+    timestamp: datetime
+    saved_at: datetime
+
+
 class ImportManifest(BaseModel):
+    site: str = "未分配"
+    revision: str | None = None
+    record_count: int | None = None
+    first_sample: datetime | None = None
+    last_sample: datetime | None = None
+    audit_checksums: dict[str, str] = Field(default_factory=dict)
+    checksums: dict[str, str] = Field(default_factory=dict)
     import_id: str
     original_filename: str
     stored_filename: str
@@ -235,6 +255,7 @@ class AuditRequest(BaseModel):
 
 
 class ReplaySessionRequest(BaseModel):
+    resume: bool = False
     import_id: str
     start: datetime | None = None
     end: datetime | None = None

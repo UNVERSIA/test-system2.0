@@ -126,6 +126,8 @@ export interface AlarmState {
   timestamp: string | null;
 }
 export interface ReplayState {
+  site?: string;
+  progress_saved?: boolean;
   session_id: string;
   import_id: string;
   start: string;

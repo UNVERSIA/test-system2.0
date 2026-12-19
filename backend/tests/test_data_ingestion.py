@@ -292,3 +292,87 @@ def test_gas_basis_and_quality_guard():
     row.quality_code = "GOOD"
     assert "gas_flow" not in check([row, row], "A")[1]
     assert check([row], "A")[1]["gas_flow"] == 200
+
+
+def test_archive_restart_range_integrity_and_revision(client, monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from app.data_ingestion import provenance, service
+    from app.data_ingestion.routes import create_ingestion_router
+    from app.simulation.service import VirtualPlantService
+
+    for name in ("PROCESSED", "INCOMING", "QUARANTINE"):
+        monkeypatch.setattr(provenance, name, tmp_path / name)
+    monkeypatch.setattr(service, "RUNTIME_MAPPINGS", tmp_path / "mappings")
+    monkeypatch.setattr(service, "DATA_ROOT", tmp_path)
+    (tmp_path / "demo").mkdir()
+    (tmp_path / "demo" / DEMO.name).write_bytes(DEMO.read_bytes())
+    uid, _ = standardized(client)
+    batch = {"import_id": uid, "site": " 北区 "}
+    assert client.post(BASE + "/standardize", json=batch).is_success
+    assert client.get(BASE + "/archive", params={"site":"南区"}).json()["items"] == []
+    request = {"import_id": uid}
+    initial = client.post(BASE + "/replay/sessions", json=request).json()
+    start = datetime.fromisoformat(initial["start"].replace("Z", "+00:00"))
+    window = {**request, "start": (start + timedelta(minutes=1)).isoformat(),
+              "end": (start + timedelta(minutes=7)).isoformat()}
+    previous = client.post(BASE + "/replay/sessions", json=window).json()
+    assert previous["record_timestamps"] == 7
+    client.post(BASE + "/replay/seek", json={"index": 4})
+    state = client.post(BASE + "/replay/seek", json={"index": 2}).json()["state"]
+    assert state["replay"]["progress_saved"]
+    assert state["replay"]["site"] == "北区"
+    virtual_plant.close_replay()
+    fresh = FastAPI()
+    fresh.include_router(create_ingestion_router(VirtualPlantService()))
+    with TestClient(fresh) as restarted:
+        listing = restarted.get(BASE + "/archive", params={"site":"北区"}).json()["items"]
+        assert len(listing) == 1 and listing[0]["record_count"] == 90
+        assert listing[0]["bookmark"]["timestamp"] == state["timestamp"]
+        resume = {**request, "resume": True}
+        current = restarted.post(BASE + "/replay/sessions", json=resume).json()
+        assert current["session_id"] != previous["session_id"]
+        assert current["record_timestamps"] == 7
+        restored = restarted.get(BASE + "/replay/state").json()
+        assert restored["units"] == state["units"]
+        assert restored["replay"]["index"] == 2
+        assert restored["running"] is False
+        target = processed_dir(uid) / "normalized.json"
+        original = target.read_bytes()
+        target.write_bytes(b"[]")
+        assert restarted.post(BASE + "/replay/sessions", json=resume).status_code == 422
+        assert restarted.get(BASE + "/replay/session").json() == current
+        target.write_bytes(original)
+        assert restarted.post(BASE + "/standardize", json=batch).is_success
+        assert restarted.post(BASE + "/replay/sessions", json=resume).status_code == 422
+        (processed_dir(uid) / "normalized.pending.json").write_bytes(b"[]")
+        failed = restarted.post(BASE + "/standardize", json=batch)
+        assert failed.status_code == 422 and "审计后" in failed.json()["detail"]
+        assert restarted.delete(BASE + "/imports/" + uid).is_success
+        assert not restarted.get(BASE + "/archive").json()["items"]
+
+
+def test_incremental_replay_history_limit_and_rewind(monkeypatch):
+    from app.simulation.replay import ReplayEngine
+    from types import SimpleNamespace
+    base = _record(0, "methane", 0.1)
+    samples = [base.model_copy(update={
+        "timestamp": base.timestamp + timedelta(minutes=i),
+        "source_row": i + 1, "unit": "mg/L", "value": i / 1000,
+    }) for i in range(1010)]
+    engine = ReplayEngine(virtual_plant.demo.config, "0" * 32, samples,
+                          SimpleNamespace(grade="B", replay_anomaly_timestamps=[]))
+    applied = []
+    original = engine._apply
+    def capture(row):
+        applied.append(row.source_row)
+        original(row)
+    monkeypatch.setattr(engine, "_apply", capture)
+    engine.seek(index=1008)
+    engine.step()
+    assert applied == list(range(2, 1011))
+    history = engine.history("odor_system", 1000)
+    assert len(history) == 1000 and history[0].timestamp == samples[10].timestamp
+    assert history[-1].methane_mg_l == samples[-1].value
+    engine.seek(index=1)
+    assert len(engine.history("odor_system")) == 2
+    assert engine.units["odor_system"].methane_mg_l == samples[1].value

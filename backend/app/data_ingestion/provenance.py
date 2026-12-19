@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -63,9 +64,12 @@ def quarantine_dir(import_id: str) -> Path:
 
 def atomic_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
-    temporary.replace(path)
+    temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def save_manifest(manifest: ImportManifest) -> None:
@@ -76,7 +80,10 @@ def load_manifest(import_id: str) -> ImportManifest:
     path = processed_dir(import_id) / "manifest.json"
     if not path.exists():
         raise KeyError("导入记录不存在")
-    return ImportManifest.model_validate_json(path.read_text(encoding="utf-8"))
+    result = ImportManifest.model_validate_json(path.read_text(encoding="utf-8"))
+    if result.import_id != import_id or result.stored_filename not in {"source.csv", "source.xlsx"}:
+        raise ValueError("批次清单与目录不匹配")
+    return result
 
 
 def source_path(manifest: ImportManifest) -> Path:
@@ -87,7 +94,6 @@ def source_path(manifest: ImportManifest) -> Path:
 
 
 def new_manifest(filename: str, size: int, digest: str, sheets: list[str], classification: str = "UNVERIFIED_UPLOAD") -> ImportManifest:
-    import uuid
     safe = safe_filename(filename)
     return ImportManifest(
         import_id=uuid.uuid4().hex,

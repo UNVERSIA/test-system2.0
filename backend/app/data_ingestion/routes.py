@@ -16,6 +16,8 @@ from .schemas import (
     SheetsResponse, StandardizeResponse,
 )
 from .service import ingestion_service
+from . import archive
+from .schemas import StandardizeRequest
 from .gas import GasRequest, preview as gas_preview
 
 
@@ -41,6 +43,10 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
             raise HTTPException(422, str(exc)) from exc
         finally:
             await file.close()
+
+    @router.get("/archive")
+    def archive_list(site: str | None = None):
+        return archive.catalogue(site)
 
     @router.get("/imports/{import_id}", response_model=ImportManifest)
     def manifest(import_id: str):
@@ -80,8 +86,8 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
         return _call(lambda: ingestion_service.audit(payload.import_id, payload.max_alignment_seconds))
 
     @router.post("/standardize", response_model=StandardizeResponse)
-    def standardize(payload: ImportRequest):
-        return _call(lambda: ingestion_service.standardize(payload.import_id))
+    def standardize(payload: StandardizeRequest):
+        return _call(lambda: ingestion_service.standardize(payload.import_id, payload.site))
 
     @router.get("/imports/{import_id}/audit", response_model=None)
     def audit_report(import_id: str, fmt: Literal["json", "md", "html"] = "json") -> Any:
@@ -100,9 +106,20 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
     @router.post("/replay/sessions", response_model=ReplaySessionResponse)
     def create_replay(payload: ReplaySessionRequest):
         def create():
+            batch = archive.verified_manifest(payload.import_id)
+            bookmark = None
+            if payload.resume:
+                if payload.start or payload.end:
+                    raise ValueError("恢复进度时不能重新指定时间范围")
+                bookmark = archive.read_bookmark(batch)
+                if not bookmark:
+                    raise ValueError("无匹配的回放进度，请从头打开")
             records = [NormalizedRecord.model_validate(item) for item in ingestion_service.normalized_records(payload.import_id)]
             report = ingestion_service.audit_report(payload.import_id)
-            return plant.create_replay(payload.import_id, records, report, payload.start, payload.end)
+            if report.import_id != batch.import_id or (batch.revision and len(records) != batch.record_count):
+                raise ValueError("回放记录与批次清单不一致")
+            return plant.create_replay(payload.import_id, records, report, payload.start, payload.end,
+                                       batch=batch, bookmark=bookmark)
         return _call(create)
 
     @router.get("/replay/session", response_model=ReplaySessionResponse)
