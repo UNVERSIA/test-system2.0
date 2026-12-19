@@ -4,7 +4,16 @@ import {api,identity} from "../../api"
 type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
 type Trial={target:string;issued:string;lead_s:number;status:string;train_count:number
   estimates:Record<string,number>;result:null|{kg_ch4_h:number|null;issues:string[]}}
-type Shadow={cadence_s:number;trials:Trial[];scored:number;paired:number;paired_mae:Record<string,number>;failed:boolean}
+type Coverage={
+  first_target:string;checked:string;due:number;issued:number;unissued:number;forest:number
+  pending:number;scored:number;invalid:number;missing:number;off_grid:number
+  recent:Array<{target:string;status:string;reason?:string;evidence?:string[]}>
+}
+const reasons:Record<string,string>={
+  warmup:'启动时历史不足',gap:'缓存中缺少采样',invalid_input:'四表数据不完整或无效',
+  late:'目标到时数据尚未齐全',outside_cache:'超出缓存范围',unknown:'原因未确定'
+}
+type Shadow={coverage:Coverage|null;cadence_s:number;trials:Trial[];scored:number;paired:number;paired_mae:Record<string,number>;failed:boolean}
 const methods:Record<string,string>={persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
 const states:Record<string,string>={pending:'等待核对',scored:'已核对',missing:'目标缺报',invalid:'目标无效'}
 export type OutletAudit={shadow?:Shadow;location:string;unit_id:string;confirmed:boolean;formula:string
@@ -28,6 +37,7 @@ async function archive(){
     message.value=typeof detail==="string"?detail:"归档未确认，请刷新历史列表核查"
   }finally{archiving.value=false}
 }
+const coverage=computed(()=>props.audit.shadow?.coverage)
 const horizon=ref(300)
 const valid=computed(()=>props.audit.history.filter(f=>f.kg_ch4_h!==null))
 const timely=computed(()=>valid.value.filter(f=>f.delay_s!==null && f.delay_s<horizon.value))
@@ -57,9 +67,23 @@ function save(){
     <details class="trial" v-if="audit.shadow" data-testid="trial">
       <summary>只读试预测 · {{audit.shadow.cadence_s}} 秒　已核对 {{audit.shadow.scored}} / {{audit.shadow.trials.length}}</summary>
       <p v-if="audit.shadow.failed" class="stop">最近一次后台计算异常，请核对运行环境。</p>
+      <details v-if="coverage" class="coverage" data-testid="coverage">
+        <summary>按期发出 {{coverage.issued}} / {{coverage.due}}　{{coverage.due?(100*coverage.issued/coverage.due).toFixed(1)+'%':'等待首期'}}</summary>
+        <p>首个目标 {{stamp(coverage.first_target)}}<br>统计截至 {{stamp(coverage.checked)}}</p>
+        <p>未发出 {{coverage.unissued}}　含森林预测 {{coverage.forest}}　计划外发出 {{coverage.off_grid}}</p>
+        <p>按期发出中，已核对 {{coverage.scored}}，待核对 {{coverage.pending}}，目标缺报 {{coverage.missing}}，无效 {{coverage.invalid}}。</p>
+        <p>含启动和中断时段。按首个新鲜读数推算周期，计划外不计入比例。下表列最近 100 期以内的采样证据。</p>
+        <div class="ledger">
+          <div v-for="r in coverage.recent" :key="r.target">
+            {{stamp(r.target)}} · {{r.reason?'未发出 · '+reasons[r.reason]:states[r.status]}}
+            <small v-if="r.evidence?.length">{{stamp(r.evidence[0])}} {{r.evidence.slice(1).join('、')}}</small>
+          </div>
+        </div>
+      </details>
+      <p v-else>等待周期内的新读数建立统计起点。</p>
       <p v-if="!audit.shadow.trials.length">等待四次连续有效采样。训练窗口达到 30 个后加入森林对照。</p>
       <template v-else>
-        <p>最近 100 次以内 · kg CH₄/h · 本机计算完成至目标采样的时间，未计通知耗时。</p>
+        <p>最近 100 次已发预测（含计划外） · kg CH₄/h · 本机计算完成至目标采样的时间，未计通知耗时。</p>
         <div class="tags">
           <div v-for="(value,k) in audit.shadow.trials[0].estimates" :key="k">{{methods[k]}}<b>{{fmt(value)}}</b></div>
         </div>
@@ -114,6 +138,9 @@ summary{cursor:pointer;font-weight:600}
 .freeze button{margin-left:6px;background:#ffe082}
 .freeze p{margin-bottom:0}
 .trial{border-block:1px solid #ffffff33;padding:14px 0;margin-top:14px}
+.coverage{background:#31434b;border-radius:12px;padding:12px;margin-top:10px}
+.coverage summary{cursor:pointer;color:#abf4df}
+.coverage small{display:block;color:#c4d7db}
 .trial .tags>div{background:#35424b;padding:10px;border-radius:12px}
 .trial .tags b{color:#9fe2c7}
 .ledger{max-height:130px;overflow:auto;font-size:12px;line-height:2}

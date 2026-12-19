@@ -259,7 +259,7 @@ class Collector:
                     db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
                         (SELECT stamp FROM readings WHERE revision=? AND tag=?
                          ORDER BY stamp DESC LIMIT 1 OFFSET ?)""", args + args + (2015 if tag in bound else 119,))
-                shadow.settle(db,key,reg,now)
+                shadow.settle(db,key,reg,now,rows)
                 changes, events = record_transitions(db, key, points, rows, now)
         except ValueError:
             return self.fail("conflict", now)
@@ -348,7 +348,7 @@ class Collector:
                     if outlet:
                         result["outlet"] = audit(db, key, reg, outlet, result["points"], checked)
                         if outlet.shadow_cadence_s:
-                            result["outlet"]["shadow"] = dict(shadow.summary(db,key,outlet),
+                            result["outlet"]["shadow"] = dict(shadow.summary(db,key,reg,outlet),
                                                               failed=self.shadow_failed)
                     history = db.execute("""SELECT stamp,value,reason,quality,first_seen FROM readings
                         WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",

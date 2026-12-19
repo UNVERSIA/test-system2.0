@@ -5,7 +5,7 @@ import json
 import sqlite3
 from statistics import mean
 
-from . import backtest, gas
+from . import backtest, gas, shadow_coverage
 from .gateway_outlet import evaluate_frame, frame_history
 
 
@@ -13,7 +13,7 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
-def settle(db, key, reg, now):
+def settle(db, key, reg, now, snapshot):
     """Resolve only previously committed forecasts during a later successful poll."""
     enabled = {o.tags[0]:o for o in reg.outlets if o.shadow_cadence_s}
     if not enabled:
@@ -27,6 +27,7 @@ def settle(db, key, reg, now):
     points = {p.tag:p for p in reg.points}
     due = db.execute("""SELECT outlet,target,issued FROM shadow_trials WHERE revision=?
                         AND status='pending' AND target<=?""", (key,now.isoformat())).fetchall()
+    resolved = []
     for group, target, issued in due:
         outlet = enabled[group]
         rows = db.execute("""SELECT tag,stamp,value,unit,quality,first_seen FROM readings
@@ -40,10 +41,12 @@ def settle(db, key, reg, now):
             result["issues"].append("首读时间未晚于预测")
             result["kg_ch4_h"] = None
         status = "missing" if len(frame)<4 else "invalid" if result["issues"] else "scored"
+        resolved.append((group,datetime.fromisoformat(target),status))
         result["checked"] = now.isoformat()
         db.execute("""UPDATE shadow_trials SET status=?, result=? WHERE revision=? AND
             outlet=? AND target=? AND status='pending'""",
             (status,json.dumps(result,allow_nan=False),key,group,target))
+    shadow_coverage.advance(db,key,enabled,now,snapshot,resolved)
 
 
 def forecast(frames, reg, step):
@@ -122,7 +125,7 @@ def issue(collector, clock=utcnow):
                     (*args,issued.isoformat(),payload))
 
 
-def summary(db,key,outlet):
+def summary(db,key,reg,outlet):
     rows = db.execute("""SELECT target,issued,forecast,status,result FROM shadow_trials
         WHERE revision=? AND outlet=? ORDER BY target DESC LIMIT 100""",(key,outlet.tags[0]))
     trials = [dict(target=t,issued=i,lead_s=(datetime.fromisoformat(t)-datetime.fromisoformat(i)).total_seconds(),
@@ -132,4 +135,4 @@ def summary(db,key,outlet):
     mae = {k:mean(abs(r["result"]["kg_ch4_h"]-r["estimates"][k]) for r in paired)
            for k in paired[0]["estimates"]} if paired else {}
     return dict(cadence_s=outlet.shadow_cadence_s,trials=trials,scored=len(scored),
-                paired=len(paired),paired_mae=mae)
+                paired=len(paired),paired_mae=mae,coverage=shadow_coverage.report(db,key,reg,outlet))
