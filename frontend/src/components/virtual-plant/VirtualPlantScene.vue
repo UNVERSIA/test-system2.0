@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -9,6 +9,30 @@ import {
 } from "../../stores/virtualPlant";
 
 const store = useVirtualPlantStore();
+const props = defineProps<{ layer?: "name" | "methane" | "ch4_concentration" }>();
+const readings = computed(() => {
+  const state = store.state;
+  const result = new Map<string, string>();
+  if (!state || !props.layer || props.layer === "name") return result;
+  for (const unit of state.units) {
+    const points = unit.sensors.filter(s => s.metric === props.layer);
+    if (state.data_mode === "UPLOADED" && points.length > 1) {
+      result.set(unit.unit_id, points.filter(s => s.value != null).length + "/" + points.length + " 测点");
+      continue;
+    }
+    const sensor = points[0];
+    const demo = state.data_mode === "DEMO";
+    const value = demo ? (props.layer === "methane" ? unit.methane_mg_l : null) : sensor?.value;
+    const suffix = demo ? "mg/L" : sensor?.unit;
+    const held = !demo && sensor?.sampled_at && state.timestamp &&
+      Date.parse(sensor.sampled_at) < Date.parse(state.timestamp);
+    const bad = !demo && ["BAD", "FAULT", "INVALID"].includes(sensor?.quality_code?.toUpperCase() || "");
+    result.set(unit.unit_id, typeof value === "number"
+      ? [bad && "疑值", held && "沿用", Number(value.toPrecision(4)), suffix].filter(x => x || x === 0).join(" ")
+      : sensor && !demo ? "缺测" : "无测点");
+  }
+  return result;
+});
 const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const sceneError = ref("");
@@ -681,8 +705,9 @@ onUnmounted(() => {
       @click.stop="store.selectUnit(label.id)"
     >
       {{ label.name }}
+      <strong v-if="readings.size" class="vp-reading">{{ readings.get(label.id) }}</strong>
     </button>
-    <div class="vp-scene-legend">
+    <div v-if="layer !== 'ch4_concentration'" class="vp-scene-legend"><span>水中甲烷 · 示范分级</span>
       <span><i class="normal" />正常</span
       ><span><i class="attention" />关注</span
       ><span><i class="high" />较高</span

@@ -131,6 +131,11 @@ class EquipmentState(BaseModel):
 
 
 class SensorState(BaseModel):
+    source_tag: str | None = None
+    source_row: int | None = None
+    equipment_id: str | None = None
+    location: str | None = None
+    sampled_at: datetime | None = None
     id: str
     name: str
     metric: str

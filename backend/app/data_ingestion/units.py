@@ -38,9 +38,9 @@ RULES: dict[str, UnitRule] = {
     "ORP": UnitRule("electrical_potential", "mV", _factors(**{"mV": 1, "V": 1000})),
     "temperature": UnitRule("temperature", "°C", _factors(**{"°C": 1, "C": 1, "℃": 1, "K": 1, "°F": 5 / 9})),
     "gas_temperature": UnitRule("temperature", "°C", _factors(**{"°C": 1, "C": 1, "℃": 1, "K": 1, "°F": 5 / 9})),
-    "gas_flow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "Nm³/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
-    "ventilation_flow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "Nm³/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
-    "blower_airflow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "Nm³/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
+    "gas_flow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
+    "ventilation_flow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
+    "blower_airflow": UnitRule("gas_flow", "m³/h", _factors(**{"m³/h": 1, "m3/h": 1, "m³/d": 1 / 24, "m3/d": 1 / 24, "L/s": 3.6})),
     "gas_pressure": UnitRule("pressure", "kPa", _factors(**{"kPa": 1, "Pa": 0.001, "MPa": 1000, "bar": 100})),
     "blower_frequency": UnitRule("frequency", "Hz", _factors(Hz=1)),
     "pump_frequency": UnitRule("frequency", "Hz", _factors(Hz=1)),
@@ -81,6 +81,8 @@ def convert_value(tag: str, value: Any, source_unit: Any = None) -> tuple[float 
     if not math.isfinite(numeric):
         raise UnitConversionError("数值必须为有限数")
     unit = normalize_unit(source_unit) or rule.standard_unit
+    if rule.dimension == "gas_flow" and unit in {"Nm³/h", "Nm3/h"}:
+        return numeric, "Nm³/h", "standard_volume_preserved"
     if unit not in rule.factors:
         raise UnitConversionError(f"{tag} 的单位 {unit!r} 不能转换为 {rule.standard_unit}")
     converted = numeric * rule.factors[unit]

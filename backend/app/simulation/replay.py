@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections import defaultdict
 import threading
 import time
 import uuid
@@ -55,10 +56,12 @@ class ReplayEngine:
             self._by_timestamp.setdefault(item.timestamp, []).append(item)
         self.range_start, self.range_end = self.timestamps[0], self.timestamps[-1]
         self.anomaly_timestamps = [item for item in report.replay_anomaly_timestamps if self.range_start <= item <= self.range_end]
+        self._points = defaultdict(set)
         self._tags_by_unit: dict[str, set[str]] = {unit.id: set() for unit in config.units}
         for item in self.records:
             if item.unit_id not in self._tags_by_unit:
                 raise ValueError(f"标准化记录包含配置外工艺单元：{item.unit_id}")
+            self._points[item.unit_id, item.standard_tag].add(item.point_key)
             self._tags_by_unit[item.unit_id].add(item.standard_tag)
         self.index = 0
         self.running = False
@@ -67,7 +70,7 @@ class ReplayEngine:
         self.units: dict[str, UnitState] = {}
         self.alarms: list[AlarmState] = []
         self.events: list[AlarmState] = []
-        self._latest: dict[tuple[str, str], NormalizedRecord] = {}
+        self._latest: dict[tuple[str, ...], NormalizedRecord] = {}
         self.history_by_unit: dict[str, list[HistoryPoint]] = {unit.id: [] for unit in config.units}
         self._rebuild(0)
 
@@ -90,9 +93,14 @@ class ReplayEngine:
 
     def _apply(self, item: NormalizedRecord) -> None:
         unit = self.units[item.unit_id]
-        self._latest[(item.unit_id, item.standard_tag)] = item
+        self._latest[item.point_key] = item
+        multiple = len(self._points[item.unit_id, item.standard_tag]) > 1
+        if multiple and not item.standard_tag.startswith(("blower_", "pump_", "equipment_")):
+            return
         value: float | str | None = item.status_value if item.status_value is not None else item.value
-        unit.process_values[item.standard_tag] = value
+        if multiple and not item.equipment_id:
+            return
+        unit.process_values[item.standard_tag] = None if multiple else value
         unit.metric_availability[item.standard_tag] = "ok" if value is not None else "no_record"
         if item.standard_tag == "flow":
             unit.outflow_m3_d = item.value
@@ -136,13 +144,32 @@ class ReplayEngine:
         for unit in self.units.values():
             sensors: list[SensorState] = []
             for tag in sorted(self._tags_by_unit[unit.unit_id]):
-                value = unit.process_values.get(tag)
-                current = self._latest.get((unit.unit_id, tag))
-                quality = current.quality_code if current and current.timestamp == timestamp else None
-                latest = current
-                sensors.append(SensorState(id=f"upload:{unit.unit_id}:{tag}", name=TAG_NAMES.get(tag, tag), metric=tag, value=value, unit=(latest.unit or "") if latest else "", quality_status=QualityStatus.PROVISIONAL, availability="ok" if value is not None else "no_record", quality_code=quality or (latest.quality_code if latest else "UNKNOWN")))
-                if quality and quality.upper() in {"BAD", "INVALID", "FAULT"}:
-                    alarms.append(AlarmState(id=f"quality:{unit.unit_id}:{tag}", severity="warning", unit_id=unit.unit_id, message=f"{unit.name}{TAG_NAMES.get(tag, tag)}质量码为{quality}", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="核查原始质量码与仪表记录；系统未删除该值"))
+                keys = sorted(self._points[unit.unit_id, tag])
+                for index, key in enumerate(keys):
+                    _, _, equipment, location, source = key
+                    item = self._latest.get(key)
+                    value = None if item is None else (item.status_value if item.status_value is not None else item.value)
+                    label = " · ".join(filter(None, [TAG_NAMES.get(tag, tag), equipment, location, source]))
+                    sensor_id = f"upload:{unit.unit_id}:{tag}:{index}"
+                    sensors.append(SensorState(
+                        id=sensor_id, name=label, metric=tag, value=value,
+                        equipment_id=equipment or None, location=location or None, source_tag=source or None,
+                        sampled_at=item.timestamp if item else None, source_row=item.source_row if item else None,
+                        unit=(item.unit or "") if item else "", quality_status=QualityStatus.PROVISIONAL,
+                        availability="ok" if value is not None else "no_record",
+                        quality_code=item.quality_code if item else "UNKNOWN",
+                    ))
+                    if not item or item.timestamp != timestamp:
+                        continue
+                    if item.quality_code.strip().upper() in {"BAD", "INVALID", "FAULT"}:
+                        alarms.append(AlarmState(id=f"quality:{sensor_id}", severity="warning", unit_id=unit.unit_id,
+                            message=f"{unit.name}{label}质量码为{item.quality_code}", simulation_minute=self.simulation_minute,
+                            timestamp=timestamp, recoverable_action="核查原始质量码与仪表记录，系统未删除该值"))
+                    if len(keys) > 1 and tag == "methane" and item.value is not None and risk_level(item.value) in {"high", "critical"}:
+                        alarms.append(AlarmState(id=f"methane:{sensor_id}", severity=risk_level(item.value) if risk_level(item.value) == "critical" else "warning",
+                            unit_id=unit.unit_id, message=f"{unit.name}{label}上传记录为{item.value:.2f} mg/L",
+                            simulation_minute=self.simulation_minute, timestamp=timestamp,
+                            recoverable_action="核查对应仪表，示范阈值不用于合规判断"))
             unit.sensors = sensors
             unit.alarms = []
             if unit.methane_risk in {"high", "critical"}:

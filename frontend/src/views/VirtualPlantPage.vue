@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import GasRate from "../components/virtual-plant/GasRate.vue";
 import VirtualPlantScene from "../components/virtual-plant/VirtualPlantScene.vue";
 import ProcessTopology from "../components/virtual-plant/ProcessTopology.vue";
 import UnitTrendChart from "../components/virtual-plant/UnitTrendChart.vue";
@@ -10,6 +11,7 @@ import { useVirtualPlantStore, type Availability, type EquipmentStatus } from ".
 const router = useRouter();
 const store = useVirtualPlantStore();
 const scene = ref<InstanceType<typeof VirtualPlantScene> | null>(null);
+const layer = ref<"name" | "methane" | "ch4_concentration">("name");
 const showFormula = ref(false);
 const activeBottom = ref<"trend" | "topology" | "alarms">("trend");
 const equipmentValue = ref(0);
@@ -203,6 +205,12 @@ onUnmounted(() => store.stopPolling());
           </section>
           <section>
             <div class="vp-panel-title"><span>图层与动画</span></div>
+            <select v-model="layer" aria-label="三维测点图层" @change="store.showLabels = true">
+              <option value="name">工艺名称</option>
+              <option value="methane">水中甲烷 · mg/L</option>
+              <option value="ch4_concentration">气相甲烷 · %vol</option>
+            </select>
+            <p v-if="layer !== 'name'" class="vp-hint">{{ isUploaded ? '沿用表示上次采样值，疑值请核查质量码。' : '示范数据，仅水中甲烷可用。' }}浓度不能直接代表排放量。</p>
             <label class="vp-switch"><input v-model="store.showLabels" type="checkbox" /><i />中文标签</label>
             <label class="vp-switch"><input v-model="store.showPipelines" type="checkbox" /><i />水/泥/气管线</label>
             <label class="vp-switch"><input v-model="store.animationEnabled" type="checkbox" /><i />水流与设备动画</label>
@@ -223,7 +231,7 @@ onUnmounted(() => store.stopPolling());
             <div><small>储量变化指示</small><strong>{{ formatValue(waterBalanceDelta) }}</strong><span>m³/d</span></div>
             <div><small>{{ isUploaded ? "累计记录能耗" : "累计示范能耗" }}</small><strong>{{ formatValue(store.state.total_energy_kwh, 1) }}</strong><span>kWh</span></div>
           </div>
-          <VirtualPlantScene ref="scene" />
+          <VirtualPlantScene ref="scene" :layer="layer" />
         </main>
         <aside class="vp-detail-panel">
           <div class="vp-panel-title"><span>对象详情</span><em>{{ store.selectedUnit?.data_quality_status }}</em></div>
@@ -239,15 +247,27 @@ onUnmounted(() => store.stopPolling());
               <div><small>液位</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level_pct) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
               <div><small>有效容积</small><strong>{{ store.selectedConfig.effective_volume_m3 }} m³</strong></div>
               <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
-              <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane_mg_l) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
+              <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
-            <section class="vp-plant-summary">
+            <section v-if="isUploaded" class="vp-detail-section">
+              <h4>甲烷采样记录 · 只读</h4>
+              <p v-for="sensor in store.selectedUnit.sensors.filter(s => ['methane','ch4_concentration'].includes(s.metric))" :key="sensor.id">
+                {{ sensor.name }} · {{ sensor.value ?? '缺测' }} {{ sensor.unit }} · {{ sensor.quality_code }}
+                <br>{{ sensor.sampled_at ? new Date(sensor.sampled_at).toLocaleString('zh-CN') : '尚无记录' }}
+              </p>
+              <small>未核定排放量，缺测不计为零。</small>
+              <GasRate v-if="store.state.replay && store.state.timestamp"
+                :key="[store.state.replay.session_id,store.state.timestamp,store.selectedUnit.unit_id,store.state.running].join('|')"
+                :session="store.state.replay.session_id" :timestamp="store.state.timestamp"
+                :unit="store.selectedUnit" :running="store.state.running" />
+            </section>
+            <section v-else class="vp-plant-summary">
               <div><span>全厂示范排放（CO₂当量）</span><b>{{ plantTotals.emission.toFixed(1) }} kg CO₂e</b></div>
               <div><span>登记能耗</span><b>{{ plantTotals.energy.toFixed(1) }} kWh</b></div>
               <div><span>运行单元</span><b>{{ plantTotals.running }} / {{ store.state.units.length }}</b></div>
               <div class="vp-risk-counts"><span v-for="item in riskItems" :key="item.label">{{ item.label }} <b>{{ item.value }}</b></span></div>
             </section>
-            <section class="vp-detail-section vp-process-editor">
+            <section v-if="!isUploaded" class="vp-detail-section vp-process-editor">
               <h4>{{ isUploaded ? '工艺区参数（只读）' : '工艺区参数编辑' }}</h4>
               <div class="vp-process-fields">
                 <label>运行状态<select v-model="processForm.status" :disabled="isUploaded"><option value="running">运行</option><option value="stopped">停止</option></select></label>

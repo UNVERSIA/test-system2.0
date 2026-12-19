@@ -4,7 +4,7 @@ import path from 'node:path'
 const backend = '/api/virtual-plant'
 const ingestion = `${backend}/ingestion`
 const demoFile = path.resolve('../data/demo/deidentified_runtime_demo.csv')
-const screenshots = path.resolve('../docs/virtual_plant_v2_1/screenshots')
+const screenshots = path.resolve('test-results/virtual-plant')
 let importId = ''
 
 test.beforeEach(async ({ request }) => {
@@ -101,6 +101,14 @@ test('脱敏样例完成十步接入、质量审计、统一回放、缺失显�
   await expect(page.getByTestId('state-trend')).toContainText('4.20')
   state = await (await request.get(`${backend}/state`)).json()
   const anaerobic = state.units.find((unit: { unit_id: string }) => unit.unit_id === 'anaerobic_tank')
+  const layer = page.getByLabel('三维测点图层')
+  await layer.selectOption('methane')
+  const tag = page.locator('.vp-unit-label', { hasText: '厌氧池' })
+  await expect(tag).toContainText('4.2 mg/L')
+  await layer.selectOption('ch4_concentration')
+  await expect(tag).not.toContainText('mg/L')
+  await expect(page.locator('.vp-plant-summary')).toHaveCount(0)
+  await layer.selectOption('name')
   expect(anaerobic.methane_mg_l).toBe(4.2)
   expect(state.alarms.some((alarm: { id: string }) => alarm.id === 'methane:anaerobic_tank')).toBe(true)
   await page.getByRole('button', { name: /告警与事件/ }).click()
@@ -127,4 +135,36 @@ test('脱敏样例完成十步接入、质量审计、统一回放、缺失显�
   await expect(page.getByRole('combobox', { name: '示范场景' })).toBeVisible()
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveCount(1)
   expect(errors).toEqual([])
+})
+
+test('同出口同步干气试算与跨时刻失效', async ({ page, request }) => {
+  const upload = await request.post(ingestion + '/upload', { multipart: {
+    file: { name: 'deidentified_gas_outlet_demo.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(await (await import('node:fs/promises')).readFile(path.resolve('../data/demo/deidentified_gas_outlet_demo.csv'))) }
+  } })
+  expect(upload.ok()).toBeTruthy()
+  importId = (await upload.json()).import_id
+  async function post(action: string, extra = {}) {
+    const res = await request.post(ingestion + '/' + action, { data: { import_id: importId, ...extra } })
+    expect(res.ok(), await res.text()).toBeTruthy()
+    return res.json()
+  }
+  const fields = await post('detect')
+  await post('mapping', { timestamp_column: fields.timestamp_column, mappings: fields.mappings, timezone: 'Asia/Shanghai' })
+  await post('audit')
+  await post('standardize')
+  await post('replay/sessions')
+  await page.goto('/3d')
+  await page.locator('.vp-unit-label').filter({ hasText: '除臭' }).first().click()
+  await page.getByLabel('三维测点图层').selectOption('ch4_concentration')
+  await page.getByRole('button', { name:'核对同步数据' }).click()
+  const compute = page.getByRole('button', { name:'试算甲烷流率' })
+  await expect(compute).toBeDisabled()
+  await page.locator('.gas-check input').check()
+  await compute.click()
+  await expect(page.locator('.gas-check output')).toContainText('0.715')
+  await page.getByRole('button', { name: '单步', exact: true }).click()
+  await expect(page.locator('.gas-check output')).toHaveCount(0)
+  await page.getByRole('button', { name:'核对同步数据' }).click()
+  await expect(page.locator('.gas-check')).toContainText('工况气量无同步记录')
 })

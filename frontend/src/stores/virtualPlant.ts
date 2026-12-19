@@ -82,6 +82,11 @@ export interface EquipmentState {
   energy_kwh: number | null;
 }
 export interface SensorState {
+  source_row?: number | null;
+  source_tag?: string | null;
+  location?: string | null;
+  equipment_id?: string | null;
+  sampled_at?: string | null;
   id: string;
   name: string;
   metric: string;

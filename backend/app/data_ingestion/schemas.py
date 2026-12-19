@@ -110,6 +110,14 @@ class TransformationRecord(BaseModel):
 
 
 class NormalizedRecord(BaseModel):
+    source_tag: str | None = None
+    source_unit: str | None = None
+
+    @property
+    def point_key(self) -> tuple[str, str, str, str, str]:
+        return (self.unit_id, self.standard_tag, self.equipment_id or "",
+                self.sensor_location or "", self.source_tag or "")
+
     timestamp: datetime
     unit_id: str
     standard_tag: str

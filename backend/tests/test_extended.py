@@ -90,3 +90,19 @@ def test_optimization_analysis_and_prediction_ranges():
     assert result["history_range"]["start"].startswith("2025-01-01")
     assert result["prediction_range"]["start"]
     assert "日期" in result["records"][0]
+
+def test_baseline_reproducible_after_last_observation(monkeypatch):
+    from app import forecast
+    monkeypatch.delenv("WATER_LSTM_ENABLED", raising=False)
+    payload = {"records": [dict(RECORD, 日期="2025-02-28"), RECORD], "months": 1}
+    first = client.post("/api/prediction/predict", json=payload).json()
+    assert first == client.post("/api/prediction/predict", json=payload).json()
+    assert first["prediction_range"]["start"].startswith("2025-03-01")
+    assert first["records"][0]["predicted_CO2eq"] == first["history_records"][-1]["total_CO2eq"]
+    assert "lower_bound" not in first["records"][0]
+    monkeypatch.setenv("WATER_LSTM_ENABLED", "1")
+    def fail(*args, **kwargs):
+        raise OSError("unavailable")
+    monkeypatch.setattr(forecast.subprocess, "run", fail)
+    assert client.post("/api/prediction/predict", json=payload).json()["records"] == first["records"]
+    assert client.post("/api/prediction/load").json()["loaded"] is False

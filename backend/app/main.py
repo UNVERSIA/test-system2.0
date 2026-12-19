@@ -48,23 +48,7 @@ from .simulation.schemas import (
     UnitDetailResponse,
 )
 
-CarbonLSTMPredictor = None
-TENSORFLOW_AVAILABLE = False
-
-
-def load_lstm_module():
-    """Load the optional TensorFlow module only when a prediction action requests it."""
-    global CarbonLSTMPredictor, TENSORFLOW_AVAILABLE
-    if CarbonLSTMPredictor is not None:
-        return CarbonLSTMPredictor
-    try:
-        from lstm_predictor import CarbonLSTMPredictor as predictor, TENSORFLOW_AVAILABLE as available
-        CarbonLSTMPredictor = predictor
-        TENSORFLOW_AVAILABLE = bool(available)
-    except Exception:
-        CarbonLSTMPredictor = None
-        TENSORFLOW_AVAILABLE = False
-    return CarbonLSTMPredictor
+from . import forecast
 
 try:
     from coze_api import CozeAPI
@@ -187,7 +171,7 @@ def records(df: pd.DataFrame) -> list[dict[str, Any]]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "tensorflow_available": bool(TENSORFLOW_AVAILABLE),
+        "tensorflow_available": False, "lstm_enabled": forecast.enabled(),
         "coze_configured": bool(os.getenv("COZE_AGENT_TOKEN") and os.getenv("COZE_PROJECT_ID")),
     }
 
@@ -290,24 +274,14 @@ def optimization_scenario(payload: ScenarioRequest):
 
 @app.post("/api/prediction/load")
 def prediction_load():
-    load_lstm_module()
-    if CarbonLSTMPredictor is None:
-        return {"loaded": False, "tensorflow_available": False, "message": "LSTM模块不可用，将使用备用模式"}
-    predictor = CarbonLSTMPredictor()
-    loaded = bool(predictor.load_model())
-    return {"loaded": loaded, "tensorflow_available": bool(TENSORFLOW_AVAILABLE), "message": "模型加载成功" if loaded else "未找到模型，将使用备用模式"}
+    return {"loaded": False, "tensorflow_available": False, **forecast.worker("load")}
 
 
 @app.post("/api/prediction/train")
 def prediction_train(payload: RecordsRequest):
-    load_lstm_module()
-    if CarbonLSTMPredictor is None or not TENSORFLOW_AVAILABLE:
-        return {"trained": False, "tensorflow_available": False, "message": "TensorFlow不可用，预测功能将使用备用模式"}
     try:
-        predictor = CarbonLSTMPredictor()
-        df = calc_chain(frame(payload.records))
-        history = predictor.train(df, "total_CO2eq", epochs=30)
-        return {"trained": True, "tensorflow_available": True, "history": clean(history if isinstance(history, dict) else {})}
+        data = records(calc_chain(frame(payload.records)))
+        return {"trained": False, "tensorflow_available": False, **forecast.worker("train", data)}
     except Exception as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -319,23 +293,16 @@ def prediction_predict(payload: PredictionRequest):
         raise HTTPException(422, "请先上传运行数据")
     try:
         history_df = calc_chain(df.copy())
-        mode = "fallback"
-        notice = "使用原模块备用统计预测"
-        result = None
-        load_lstm_module()
-        if CarbonLSTMPredictor is not None and TENSORFLOW_AVAILABLE:
-            predictor = CarbonLSTMPredictor()
-            if predictor.load_model() and predictor.model is not None:
-                try:
-                    result = predictor.predict(history_df.copy(), "total_CO2eq", steps=payload.months)
-                    mode = "tensorflow"
-                    notice = "预训练 LSTM 模型预测完成"
-                except Exception as exc:
-                    notice = f"LSTM 预测未成功，已使用备用路径：{exc}"
-                    result = None
-        if result is None:
-            result = calculator._simple_emission_prediction(history_df.copy(), payload.months * 30)
-        predicted = records(result)
+        history_df = history_df.sort_values("日期")
+        output = forecast.worker("predict", records(history_df), payload.months)
+        predicted = output.get("records")
+        if predicted:
+            mode = "legacy_model"
+            notice = "旧版模型流程，可能包含内部估算，未完成独立验证"
+        else:
+            mode = "fallback"
+            notice = output.get("message", "") + "。按末日总排放持平外推，仅供基准比较，无置信区间"
+            predicted = records(forecast.baseline(history_df, payload.months * 30))
         history_records = records(history_df[["日期", "total_CO2eq"]]) if "日期" in history_df else []
         dates = [item.get("日期") for item in predicted if item.get("日期")]
         history_dates = [item.get("日期") for item in history_records if item.get("日期")]

@@ -28,10 +28,10 @@ def _issue(code: str, severity: str, message: str, count: int, rows: list[int] |
     return AuditIssue(code=code, severity=severity, message=message, count=count, rows=(rows or [])[:100], timestamps=(timestamps or [])[:100], details=details or {})
 
 
-def _groups(records: list[NormalizedRecord]) -> dict[tuple[str, str], list[NormalizedRecord]]:
-    grouped: dict[tuple[str, str], list[NormalizedRecord]] = defaultdict(list)
+def _groups(records: list[NormalizedRecord]) -> dict[tuple[str, ...], list[NormalizedRecord]]:
+    grouped: dict[tuple[str, ...], list[NormalizedRecord]] = defaultdict(list)
     for record in records:
-        grouped[(record.unit_id, record.standard_tag)].append(record)
+        grouped[record.point_key].append(record)
     for items in grouped.values():
         items.sort(key=lambda item: (item.timestamp, item.source_row))
     return grouped
@@ -57,20 +57,20 @@ def audit_quality(
     duplicate_rows: list[int] = []
     duplicate_times: list[datetime] = []
     for record in records:
-        key = (record.timestamp, record.unit_id, record.standard_tag)
+        key = (record.timestamp, *record.point_key)
         if key in seen:
             duplicate_rows.append(record.source_row)
             duplicate_times.append(record.timestamp)
         seen.add(key)
     if duplicate_rows:
-        issues.append(_issue("DUPLICATE_TIMESTAMP", "warning", "同一单元、指标和时间戳存在重复记录；回放采用最后一条且保留审计", len(duplicate_rows), duplicate_rows, duplicate_times))
+        issues.append(_issue("DUPLICATE_TIMESTAMP", "warning", "同一测点和时间戳存在重复记录；回放采用最后一条且保留审计", len(duplicate_rows), duplicate_rows, duplicate_times))
 
     ordered_by_source = sorted(records, key=lambda item: item.source_row)
     out_of_order = 0
-    previous_by_unit: dict[tuple[str, str], datetime] = {}
+    previous_by_unit: dict[tuple[str, ...], datetime] = {}
     out_of_order_rows: list[int] = []
     for record in ordered_by_source:
-        key = (record.unit_id, record.standard_tag)
+        key = record.point_key
         previous = previous_by_unit.get(key)
         if previous and record.timestamp < previous:
             out_of_order += 1
@@ -81,7 +81,7 @@ def audit_quality(
 
     interval_counter: Counter[int] = Counter()
     intervals_by_kind: dict[str, list[float]] = {"SCADA": [], "LAB": []}
-    for (unit_id, tag), items in _groups(records).items():
+    for (unit_id, tag, *point), items in _groups(records).items():
         unique_times = sorted({item.timestamp for item in items})
         for first, second in zip(unique_times, unique_times[1:]):
             seconds = int((second - first).total_seconds())
@@ -103,34 +103,34 @@ def audit_quality(
     if missing:
         issues.append(_issue("MISSING_VALUES", "warning", "缺失值保留为空，不补零、不默认插值", len(missing), [item.source_row for item in missing], [item.timestamp for item in missing]))
     continuous_missing: list[dict[str, Any]] = []
-    for (unit_id, tag), items in _groups(records).items():
+    for (unit_id, tag, *point), items in _groups(records).items():
         run: list[NormalizedRecord] = []
         for item in [*items, None]:
             if item is not None and item.value is None and item.status_value is None:
                 run.append(item)
             else:
                 if run:
-                    continuous_missing.append({"unit_id": unit_id, "standard_tag": tag, "start": run[0].timestamp, "end": run[-1].timestamp, "records": len(run)})
+                    continuous_missing.append({"unit_id": unit_id, "standard_tag": tag, "point": point, "start": run[0].timestamp, "end": run[-1].timestamp, "records": len(run)})
                 run = []
     if continuous_missing:
         issues.append(_issue("CONTINUOUS_MISSING", "warning", "发现连续缺失时段，回放显示无记录", len(continuous_missing), details={"period_count": len(continuous_missing)}))
 
     constants: list[dict[str, Any]] = []
-    for (unit_id, tag), items in _groups(records).items():
+    for (unit_id, tag, *point), items in _groups(records).items():
         run: list[NormalizedRecord] = []
         for item in [*items, None]:
             if item is not None and item.value is not None and (not run or item.value == run[-1].value):
                 run.append(item)
             else:
                 if len(run) >= 4:
-                    constants.append({"unit_id": unit_id, "standard_tag": tag, "value": run[-1].value, "start": run[0].timestamp, "end": run[-1].timestamp, "records": len(run)})
+                    constants.append({"unit_id": unit_id, "standard_tag": tag, "point": point, "value": run[-1].value, "start": run[0].timestamp, "end": run[-1].timestamp, "records": len(run)})
                 run = [item] if item is not None and item.value is not None else []
     if constants:
         issues.append(_issue("CONSTANT_SEGMENT", "warning", "发现异常常数段，保留原值并提示核查传感器", len(constants), details={"segments": constants[:20]}))
 
     out_of_range: list[NormalizedRecord] = []
     spikes: list[NormalizedRecord] = []
-    for (unit_id, tag), items in _groups(records).items():
+    for (unit_id, tag, *point), items in _groups(records).items():
         bounds = RANGES.get(tag)
         values = [item.value for item in items if item.value is not None]
         deltas = [abs(second - first) for first, second in zip(values, values[1:])]

@@ -16,6 +16,7 @@ from .schemas import (
     SheetsResponse, StandardizeResponse,
 )
 from .service import ingestion_service
+from .gas import GasRequest, preview as gas_preview
 
 
 def _call(operation):
@@ -111,6 +112,10 @@ def create_ingestion_router(plant: VirtualPlantService) -> APIRouter:
     @router.get("/replay/state", response_model=PlantState)
     def replay_state():
         return _call(plant.current_state)
+
+    @router.post("/replay/gas-rate")
+    def outlet_rate(payload: GasRequest):
+        return _call(lambda: gas_preview(plant.replay_engine, payload))
 
     @router.post("/replay/play", response_model=ActionResponse)
     def play():

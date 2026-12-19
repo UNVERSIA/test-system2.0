@@ -67,30 +67,22 @@ def assess_methane_prerequisites(
     formula_reference: str | None = None,
     formula_status: str = "awaiting_source",
 ) -> MethanePrerequisites:
-    tags = {item.standard_tag for item in records if item.value is not None}
-    has_concentration = bool(tags & {"ch4_concentration", "methane"})
-    required_flow = bool(tags & {"gas_flow", "ventilation_flow"})
-    has_temperature = bool(tags & {"gas_temperature", "temperature"})
-    has_pressure = "gas_pressure" in tags
-    missing: list[str] = []
-    if not has_concentration:
-        missing.append("methane_concentration")
-    if not required_flow:
-        missing.append("gas_flow_or_ventilation_flow")
-    if not has_temperature:
-        missing.append("gas_temperature")
-    if not has_pressure:
-        missing.append("gas_pressure")
-    data_complete = not missing
-    reasons: list[str] = []
-    if has_concentration and missing:
-        reasons.append("仅有浓度或部分气象数据，只允许浓度监测、趋势与风险提示，禁止宣称质量排放量")
-    source_verified = bool(formula_reference) and formula_status == "verified"
-    if not source_verified:
-        reasons.append("缺少带精确出处且状态为verified的质量排放公式；本轮不发明或启用排放公式")
+    from .gas import groups, check, FIELDS
+
+    batches = groups(records)
+    tags = {r.standard_tag for rows in batches.values() for r in rows if r.value is not None}
+    missing = sorted(set(FIELDS) - tags)
+    checks = [check(rows, location)[0] for (_, location, _), rows in batches.items()]
+    data_complete = bool(checks) and not any(checks)
+    reasons = []
+    if missing:
+        reasons.append("缺少 " + "、".join(FIELDS[tag][0] for tag in missing))
+    if checks and not data_complete:
+        reasons.append(f"同单元、同出口、同时刻通过筛查 {sum(not issues for issues in checks)}/{len(checks)} 组")
+    reasons.append("全厂排放边界未经核定。可在三维回放暂停后核对单出口干气流率试算条件。")
     return MethanePrerequisites(
         data_complete=data_complete,
-        calculation_allowed=data_complete and source_verified,
+        calculation_allowed=False,
         missing_fields=missing,
         reasons=reasons,
         formula_reference=formula_reference,

@@ -181,8 +181,9 @@ def test_tdlas_alignment_and_emission_prerequisites():
     assert assess_methane_prerequisites([methane[0]]).calculation_allowed is False
     complete = [methane[0], flow, _record(0, "gas_temperature", 25), _record(0, "gas_pressure", 101.3)]
     prerequisites = assess_methane_prerequisites(complete, "peer-reviewed-test-reference", "verified")
-    assert prerequisites.data_complete is True
-    assert prerequisites.calculation_allowed is True
+    # A formula reference cannot authorize mismatched times or unspecified outlets.
+    assert prerequisites.data_complete is False
+    assert prerequisites.calculation_allowed is False
 
 
 def test_replay_controls_history_and_demo_isolation(client):
@@ -240,3 +241,54 @@ def test_upload_size_limit(client, monkeypatch):
     monkeypatch.setattr(service, "MAX_UPLOAD_BYTES", 10)
     response = client.post(f"{BASE}/upload", files={"file": ("large.csv", b"12345678901", "text/csv")})
     assert response.status_code == 422
+
+def test_metered_outlet_isolation_and_preview(client):
+    from app.data_ingestion.quality import audit_quality
+    data = pd.DataFrame({
+        "时间": ["2026-01-01 09:00"] * 5 + ["2026-01-01 09:01"],
+        "工艺单元": ["除臭系统"] * 6,
+        "测点位置": ["A", "A", "A", "A", "B", "A"],
+        "测点": ["CH4-A", "Q-A", "T-A", "P-A", "CH4-B", "CH4-A"],
+        "指标": ["甲烷浓度", "气体流量", "气体温度", "气体压力", "甲烷浓度", "甲烷浓度"],
+        "单位": ["ppm", "m³/h", "K", "Pa", "ppm", "ppm"],
+        "数值": [1000, 1000, 273.15, 101325, 800, 1200],
+        "质量码": ["GOOD"] * 6,
+    })
+    mappings, timestamp, layout = suggest_mappings(data.columns)
+    assert layout == "long"
+    result = normalize_records(data, mappings, timestamp, "Asia/Shanghai")
+    assert len(result.records) == 6
+    report = audit_quality(result, "0" * 32)
+    assert report.duplicate_timestamps == 0
+    assert not report.methane_prerequisites.data_complete
+    session = virtual_plant.create_replay("0" * 32, result.records, report)
+    unit = next(u for u in virtual_plant.current_state().units if u.unit_id == "odor_system")
+    assert unit.methane_concentration is None
+    assert {s.source_tag for s in unit.sensors if s.metric == "ch4_concentration"} == {"CH4-A", "CH4-B"}
+    url = BASE + "/replay/gas-rate"
+    body = dict(session_id=session.session_id, timestamp=session.start.isoformat(), unit_id="odor_system", location="A")
+    assert client.post(url, json=body).json()["kg_ch4_h"] is None
+    body["confirmed_dry_absolute"] = True
+    estimate = client.post(url, json=body).json()
+    assert estimate["issues"] == []
+    assert estimate["kg_ch4_h"] == pytest.approx(0.71574, rel=0.0002)
+    assert len(estimate["sources"]) == 4
+    for change in [{"location":"B"}, {"timestamp":session.end.isoformat()}, {"unit_id":"aerobic_tank"}]:
+        res = client.post(url, json={**body, **change}).json()
+        assert res["issues"] and res["kg_ch4_h"] is None
+    assert client.post(url, json={**body, "session_id":"old"}).status_code == 422
+
+
+def test_gas_basis_and_quality_guard():
+    from app.data_ingestion.gas import check
+    assert convert_value("gas_flow", 200, "Nm³/h")[1] == "Nm³/h"
+    row = _record(0, "gas_flow", 200)
+    row.source_unit = row.unit = "Nm³/h"
+    row.quality_code = "GOOD"
+    assert "gas_flow" not in check([row], "A")[1]
+    row.source_unit = row.unit = "m³/h"
+    row.quality_code = "BAD"
+    assert "gas_flow" not in check([row], "A")[1]
+    row.quality_code = "GOOD"
+    assert "gas_flow" not in check([row, row], "A")[1]
+    assert check([row], "A")[1]["gas_flow"] == 200

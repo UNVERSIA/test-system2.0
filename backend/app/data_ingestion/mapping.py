@@ -214,7 +214,7 @@ def normalize_records(frame: pd.DataFrame, mappings: list[ColumnMapping], timest
         if naive:
             transform("timestamp_localization", row.get(timestamp_column), f"localize:{timezone}->UTC", "原始本地时间无偏移，按用户确认时区本地化；未自动校正时钟", True, "B")
         quality = str(row.get(quality_column.source_column, "UNKNOWN") or "UNKNOWN") if quality_column else "UNKNOWN"
-        candidates: list[tuple[str, str | None, Any, Any, str | None, str | None]] = []
+        candidates: list[tuple[str, str | None, Any, Any, str | None, str | None, str | None]] = []
         if long_mode:
             metric_column = by_special["__metric__"].source_column
             value_column = by_special["__value__"].source_column
@@ -233,18 +233,19 @@ def normalize_records(frame: pd.DataFrame, mappings: list[ColumnMapping], timest
                 continue
             source_unit = row.get(source_unit_column.source_column) if source_unit_column else None
             equipment = by_special.get("__equipment__")
-            candidates.append((tag, unit_id, row.get(value_column), source_unit, str(row.get(equipment.source_column)) if equipment and row.get(equipment.source_column) else None, "numeric" if tag not in STATUS_TAGS else "status"))
+            point = row.get(source_tag_column.source_column) if source_tag_column else None
+            candidates.append((tag, unit_id, row.get(value_column), source_unit, str(row.get(equipment.source_column)) if equipment and row.get(equipment.source_column) else None, "numeric" if tag not in STATUS_TAGS else "status", str(point).strip() if point is not None else None))
         else:
             for item in wide:
                 if not item.unit_id:
                     result.unmapped_units.append({"source_row": source_row, "column": item.source_column})
                     result.quarantine.append(QuarantineRecord(source_row=source_row, reason=f"字段 {item.source_column} 未配置工艺单元", raw=raw))
                     continue
-                candidates.append((item.standard_tag, item.unit_id, row.get(item.source_column), item.source_unit, item.equipment_id, item.value_type))
-        for tag, unit_id, value, source_unit, equipment_id, value_type in candidates:
+                candidates.append((item.standard_tag, item.unit_id, row.get(item.source_column), item.source_unit, item.equipment_id, item.value_type, item.source_column))
+        for tag, unit_id, value, source_unit, equipment_id, value_type, source_tag in candidates:
             if value_type == "status" or tag in STATUS_TAGS:
                 status = None if value is None or (isinstance(value, str) and not value.strip()) else str(value).strip().lower()
-                result.records.append(NormalizedRecord(timestamp=timestamp, unit_id=unit_id, standard_tag=tag, status_value=status, quality_code=quality, source_row=source_row, original_value=value, equipment_id=equipment_id))
+                result.records.append(NormalizedRecord(source_tag=source_tag, source_unit=str(source_unit).strip() if source_unit else None, timestamp=timestamp, unit_id=unit_id, standard_tag=tag, status_value=status, quality_code=quality, source_row=source_row, original_value=value, equipment_id=equipment_id))
                 continue
             try:
                 converted, standard_unit, method = convert_value(tag, value, source_unit)
@@ -263,7 +264,7 @@ def normalize_records(frame: pd.DataFrame, mappings: list[ColumnMapping], timest
                     column = by_special.get(special)
                     if column:
                         metadata[field_name] = str(row.get(column.source_column) or "") or None
-            result.records.append(NormalizedRecord(timestamp=timestamp, unit_id=unit_id, standard_tag=tag, value=converted, unit=standard_unit, quality_code=quality, source_row=source_row, original_value=value, equipment_id=equipment_id, **metadata))
+            result.records.append(NormalizedRecord(source_tag=source_tag, source_unit=str(source_unit).strip() if source_unit else None, timestamp=timestamp, unit_id=unit_id, standard_tag=tag, value=converted, unit=standard_unit, quality_code=quality, source_row=source_row, original_value=value, equipment_id=equipment_id, **metadata))
             if converted is None:
                 transform("missing_preservation", value, method, "缺失值保留为空，不补零、不默认插值", True, "C")
             elif method != "identity":
