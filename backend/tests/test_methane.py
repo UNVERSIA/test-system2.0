@@ -45,3 +45,25 @@ def test_synthetic_years_and_no_fabricated_fallback(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="缺少依据"):
         sim.generate_simulated_data(str(tmp_path / "synthetic.csv"))
     assert not (tmp_path / "synthetic.csv").exists()
+
+
+def test_sludge_conversion_and_material_balance():
+    raw = dict(sample, raw_dry_t=2.5, sludge_source=" 原污泥台账 ", raw_basis_confirmed=True)
+    del raw["sludge_kg_bod"]
+    with TestClient(app) as client:
+        for key, expected in [("mixed", 2000), ("digested", 2500), ("no_primary", 2900)]:
+            raw["sludge_profile"] = key
+            result = client.post(url, json=raw).json()
+            assert result["sludge_kg_bod"] == pytest.approx(expected)
+            assert result["net_kg_ch4"] == pytest.approx((10000-expected)*.018-4)
+            assert result["inputs"]["sludge_source"] == "原污泥台账"
+            assert result["conversion"]["dry_kg"] == 2500
+        for change in [dict(sludge_profile="primary"),dict(sludge_kg_bod=123),dict(raw_basis_confirmed=False),
+                       dict(sludge_source=" "),dict(raw_dry_t=-1),dict(raw_dry_t=10),dict(k=1)]:
+            assert client.post(url, json=dict(raw, **change)).status_code == 422
+        result = client.post(url, json=dict(raw, raw_dry_t=8)).json()
+        lo, hi = result["conversion"]["sensitivity"]
+        assert lo["net_kg_ch4"] == pytest.approx(32)
+        assert hi["net_kg_ch4"] is None and hi["reason"] == "S 超过输入负荷"
+        result = client.post(url, json=dict(raw, recovered_kg_ch4=120)).json()
+        assert result["conversion"]["sensitivity"][1]["reason"] == "回收量超过估算产生量"
