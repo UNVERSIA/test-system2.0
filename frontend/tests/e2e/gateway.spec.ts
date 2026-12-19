@@ -61,7 +61,7 @@ test('网关持续读取、单位换算、异常筛选、冲突和恢复',async(
   await page.setViewportSize({width:1440,height:960})
   await d.getByRole('button',{name:'事件记录'}).click()
   await d.getByRole('button',{name:/GAS-01 · 甲烷变化/}).click()
-  await expect(d.locator('.evidence>div')).toHaveCount(6)
+  await expect(d.locator('.evidence .event-sample')).toHaveCount(6)
   await expect(d.locator('.evidence')).toContainText('变化 0.07')
   await expect(d.locator('.instrument h2')).toContainText('0.26')
   const download=page.waitForEvent("download")

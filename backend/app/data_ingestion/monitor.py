@@ -13,6 +13,7 @@ import threading
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -136,6 +137,9 @@ def record_transitions(db, key, points, rows, now):
         previous TEXT, state TEXT, evidence TEXT)""")
     db.execute("CREATE INDEX IF NOT EXISTS event_tag ON events(revision,tag,id)")
     db.execute("CREATE INDEX IF NOT EXISTS event_revision ON events(revision,id)")
+    db.execute("""CREATE TABLE IF NOT EXISTS reviews (
+        event_id INTEGER, action TEXT, author TEXT, note TEXT, created TEXT,
+        PRIMARY KEY(event_id,action), FOREIGN KEY(event_id) REFERENCES events(id))""")
     changes = {}
     for tag, point in points.items():
         current = point_state(point, rows.get(tag), now)
@@ -163,8 +167,17 @@ def record_transitions(db, key, points, rows, now):
     return changes, events
 
 
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    event_id: int = Field(gt=0, le=2**63-1, strict=True)
+    action: Literal["ack", "close"]
+    note: str = Field(min_length=1, max_length=500)
+
+
 class Collector:
-    def __init__(self, folder: Path, database: Path, units: dict[str, str]):
+    def __init__(self, folder: Path, database: Path, units: dict[str, str], site: str | None = None):
+        self.site = site
         self.folder, self.database, self.units = folder, database, units
         self.lock = threading.Lock()
         self.error = "starting"
@@ -176,6 +189,8 @@ class Collector:
         now = now or datetime.now(timezone.utc)
         try:
             reg = Register.model_validate_json(read_file(self.folder / "register.json").decode("utf-8-sig"))
+            if (not self.site and not reg.synthetic) or (self.site and self.site != reg.site):
+                return self.fail("unauthorized", now)
             points = {p.tag: p for p in reg.points}
             if len(points) != len(reg.points) or any(p.unit_id not in self.units for p in reg.points):
                 raise ValueError
@@ -221,7 +236,28 @@ class Collector:
         with self.lock:
             self.error, self.checked = code, now
 
-    def view(self, selected=None, now=None):
+    def review(self, entry, author):
+        with self.lock:
+            if self.error or not self.site or self.key != entry.revision:
+                raise ValueError("网关不可用或台账已变化")
+            if not 0 <= (datetime.now(timezone.utc)-self.checked).total_seconds() <= 15:
+                raise ValueError("采集已超时")
+            with closing(sqlite3.connect(self.database, timeout=2)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT state FROM events WHERE revision=? AND id=?",
+                                 (self.key, entry.event_id)).fetchone()
+                if not row or row[0] == "good":
+                    raise ValueError("请选择当前台账的异常事件")
+                actions = {r[0] for r in db.execute("SELECT action FROM reviews WHERE event_id=?",
+                                                    (entry.event_id,))}
+                if entry.action in actions or (entry.action == "close" and "ack" not in actions):
+                    raise ValueError("处置进度已变化，请刷新后先签收再办结")
+                created = datetime.now(timezone.utc).isoformat()
+                db.execute("INSERT INTO reviews VALUES(?,?,?,?,?)",
+                           (entry.event_id, entry.action, author, entry.note, created))
+                return dict(event_id=entry.event_id, action=entry.action, author=author, created=created)
+
+    def view(self, selected=None, now=None, *, pending=False, before=None):
         now = now or datetime.now(timezone.utc)
         with self.lock:
             result = dict(checked=self.checked, server_time=now, points=[], history=[])
@@ -237,6 +273,30 @@ class Collector:
             review = state["reason"] == "good" and changes.get(p.tag, {}).get("status") == "review"
             result["points"].append(dict(**p.model_dump(exclude={"unit", "change_limit", "max_age_s"}),
                 source_unit=p.unit, area=self.units[p.unit_id], review=review, **state))
+        if self.site:
+            try:
+                with closing(sqlite3.connect(self.database, timeout=2)) as db:
+                    db.row_factory = sqlite3.Row
+                    db.execute("BEGIN")
+                    upper = result["events"][0]["id"] if result["events"] else 0
+                    if before is not None:
+                        upper = min(upper, before-1)
+                    records = db.execute("""SELECT id,tag,checked,previous,state,evidence FROM events
+                        WHERE revision=? AND id<=? AND (?=0 OR (state!='good' AND NOT EXISTS (
+                          SELECT 1 FROM reviews WHERE reviews.event_id=events.id AND action='close')))
+                        ORDER BY id DESC LIMIT 51""", (key, upper, int(pending))).fetchall()
+                    result["more"] = len(records) > 50
+                    events = []
+                    for item in records[:50]:
+                        event = dict(item)
+                        event["evidence"] = json.loads(event["evidence"])
+                        event["reviews"] = [dict(r) for r in db.execute(
+                            "SELECT action,author,note,created FROM reviews WHERE event_id=? ORDER BY rowid",
+                            (event["id"],))]
+                        events.append(event)
+                    result["events"] = events
+            except sqlite3.Error:
+                return dict(status="storage", points=[], history=[])
         current = next((p for p in result["points"] if p["tag"] == selected), None)
         if current:
             try:
@@ -257,9 +317,9 @@ class Collector:
             self.stop.wait(5)
 
 
-def configured(units):
+def configured(units, site=None):
     folder = os.getenv("WATER_GATEWAY_DIR")
     if not folder:
         return None
     return Collector(Path(folder), ROOT / "data/processed/gateway/monitor.sqlite3",
-                     {u.id: u.name for u in units})
+                     {u.id: u.name for u in units}, site)

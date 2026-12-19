@@ -37,3 +37,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 网关事件与工艺定位交接
 
 单机 SQLite events 表由 monitor.record_transitions 在写入采样的同一事务内创建和更新。事件使用版本和位号隔离，状态去重跨进程重启有效。GatewayMonitor.vue 提供详情、历史 JSON、三维定位入口。VirtualPlantScene.vue 接收独立 gateway 参数，只复用几何和相机。网关视图不调用仿真选择和控制，不显示推测的液位、设备或管线动画。监测页关闭时卸载地图。下一步仍需用户身份、厂站授权、事件签收、记录留存策略、真实图纸和现场数据验证。
+
+## 账号与人工处置交接
+
+[账号和部署入口](ACCESS.md)。app/access.py 实现账号配置、内存会话与后端角色检查。app/pilot.py 强制服务传入策略路径。monitor.py 的 reviews 表按事件和动作约束唯一，签收与办结独立于传感器状态。前端 AccessGate.vue 和 api.ts 管理会话，GatewayMonitor.vue 展示待办与处置记录。Vite 优先解析 TypeScript 源文件，避开历史 api.js 产物。下一步补充跨版本待办查询、部署备份与恢复演练。

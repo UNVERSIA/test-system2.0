@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from threading import Thread
+from . import access
 from .data_ingestion import monitor
 import io
 import json
@@ -14,7 +15,7 @@ from typing import Any, Literal
 
 import pandas as pd
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Query, Request, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -65,7 +66,9 @@ except Exception:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    collector = monitor.configured(virtual_plant.demo.config.units)
+    policy = access.configured()
+    application.state.access = policy
+    collector = monitor.configured(virtual_plant.demo.config.units, policy.site if policy else None)
     application.state.monitor = collector
     if collector:
         worker = Thread(target=collector.run, name="gateway-reader", daemon=True)
@@ -77,9 +80,11 @@ async def lifespan(application: FastAPI):
             collector.stop.set()
             worker.join(timeout=3)
         application.state.monitor = None
+        application.state.access = None
 
 
 app = FastAPI(lifespan=lifespan, title="污水处理甲烷监测调控与智慧科普系统 API", version="1.0.0")
+access.install(app)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 calculator = CarbonCalculator()
@@ -89,11 +94,28 @@ app.include_router(create_ingestion_router(virtual_plant))
 
 
 @app.get("/api/virtual-plant/monitor")
-def monitor_view(tag: str | None = None):
+def monitor_view(tag: str | None = None, pending: bool = False,
+                 before: int | None = Query(None, gt=0, le=2**63-1)):
     collector = getattr(app.state, "monitor", None)
     if collector is None:
         return {"status": "disabled", "points": [], "history": []}
-    return collector.view(tag)
+    return collector.view(tag, pending=pending, before=before)
+
+
+@app.post("/api/virtual-plant/monitor/review")
+def review_event(payload: monitor.Review, request: Request):
+    user = getattr(request.state, "user", None)
+    collector = getattr(app.state, "monitor", None)
+    if not user or user.role not in {"operator", "admin"}:
+        raise HTTPException(403, "签收需要授权值班账号")
+    if not collector:
+        raise HTTPException(409, "网关不可用")
+    try:
+        return collector.review(payload, user.name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except monitor.sqlite3.Error as exc:
+        raise HTTPException(503, "无法保存复核记录") from exc
 
 
 class RecordsRequest(BaseModel):

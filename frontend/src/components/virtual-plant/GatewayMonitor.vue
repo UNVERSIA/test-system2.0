@@ -2,19 +2,48 @@
 import {computed,ref,onUnmounted} from "vue"
 import VirtualPlantScene from "./VirtualPlantScene.vue"
 import {useVirtualPlantStore} from "../../stores/virtualPlant"
-import {api} from "../../api"
+import {api,identity} from "../../api"
 
 type RecordValue={value:number|null;quality:string;reason:string}
 type Point=RecordValue & {unit_id:string;review:boolean;change_limit:number|null;tag:string;area:string;metric:string;name:string;unit:string;source_unit:string;timestamp:string|null;max_age_s:number;age_s:number|null}
 type History=RecordValue & {stamp:string}
-type Incident={id:number;tag:string;state:string;previous:string|null;checked:string;
+type Signoff={action:"ack"|"close";author:string;created:string;note:string}
+type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:string|null;checked:string;
   evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
   change?:{baseline:number;delta:number};samples:History[]}}
-type Snapshot={events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+type Snapshot={more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
 const mode=ref<"list"|"map"|"events">("list")
+const pending=ref(false), cursors=ref<number[]>([])
+function pageEvents(direction:number){
+  const events=snapshot.value.events
+  if(direction>0 && events?.length)cursors.value.push(events[events.length-1].id)
+  else if(direction<0)cursors.value.pop()
+  else cursors.value=[]
+  selectedEvent.value=undefined
+  snapshot.value.events=[]
+  snapshot.value.more=false
+  void refresh()
+}
 const selectedEvent=ref<number>()
+const note=ref(""),feedback=ref(""),submitting=ref(false)
+const canReview=computed(()=>identity.value?.role==="admin"||identity.value?.role==="operator")
+const nextAction=computed(()=>incident.value?.reviews?.some(r=>r.action==="close")?null:
+  incident.value?.reviews?.length?"close":"ack")
+async function review(){
+  const event=incident.value
+  if(!event||!note.value.trim()||submitting.value||!nextAction.value)return
+  submitting.value=true
+  feedback.value=""
+  try{
+    await api.post("/virtual-plant/monitor/review",{event_id:event.id,revision:snapshot.value.revision,
+      action:nextAction.value,note:note.value.trim()})
+    if(selectedEvent.value===event.id){note.value="";feedback.value="处置记录已保存"}
+  }catch(error:any){
+    if(selectedEvent.value===event.id)feedback.value=error.response?.status===409?"进度或台账已变化，请核对后重试":"未确认写入，请刷新核对"
+  }finally{submitting.value=false;void refresh()}
+}
 const dialog=ref<HTMLDialogElement>()
 const snapshot=ref<Snapshot>({status:'starting',points:[],history:[]})
 const tag=ref(''),filter=ref(''),issues=ref(false)
@@ -41,6 +70,7 @@ const overlay=computed(()=>{
   return {labels:markers,selected:active.value?.unit_id||""}
 })
 function showIncident(e:Incident){
+  note.value="";feedback.value=""
   const p=snapshot.value.points.find(q=>q.tag===e.tag)
   if(p){select(p);selectedEvent.value=e.id}
 }
@@ -60,7 +90,7 @@ function exportIncident(){
 const visible=computed(()=>snapshot.value.points.filter(p=>(!issues.value||needsReview(p)) &&
   [p.area,p.tag,p.name].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase())))
 const labels:Record<string,string>={review:"甲烷变化",good:'有效',missing:'空值',absent:'本批缺报',stale:'过期',unit:'单位不符',quality:'质量异常',invalid:'数值异常',
-  starting:'正在读取网关状态',disabled:'未配置只读网关。请由部署人员设置 WATER_GATEWAY_DIR 并重启服务。',register:'测点台账不可用，请核对工艺单元、单位和位号。',offline:'无法读取快照或采集心跳超时。',format:'快照格式错误、位号重复、未登记或时间异常。',conflict:'时间回退或同一时刻读数冲突，本批未接收。',storage:'本机监测缓存不可用。',failed:'监测服务连接失败。'}
+  starting:'正在读取网关状态',unauthorized:"当前账号配置未授权此网关厂站，请核对部署配置。",disabled:'未配置只读网关。请由部署人员设置 WATER_GATEWAY_DIR 并重启服务。',register:'测点台账不可用，请核对工艺单元、单位和位号。',offline:'无法读取快照或采集心跳超时。',format:'快照格式错误、位号重复、未登记或时间异常。',conflict:'时间回退或同一时刻读数冲突，本批未接收。',storage:'本机监测缓存不可用。',failed:'监测服务连接失败。'}
 let timer:number|undefined, request:AbortController|undefined
 function stop(){window.clearTimeout(timer);request?.abort()}
 onUnmounted(stop)
@@ -70,7 +100,7 @@ async function refresh(){
   const controller=new AbortController()
   request=controller
   try{
-    const {data}=await api.get<Snapshot>('/virtual-plant/monitor',{params:{tag:tag.value},timeout:4500,signal:controller.signal})
+    const {data}=await api.get<Snapshot>('/virtual-plant/monitor',{params:{tag:tag.value,pending:pending.value,before:cursors.value[cursors.value.length-1]},timeout:4500,signal:controller.signal})
     if(controller.signal.aborted)return
     if(snapshot.value.revision!==data.revision)selectedEvent.value=undefined
     snapshot.value=data
@@ -84,7 +114,7 @@ async function refresh(){
   }
   timer=window.setTimeout(refresh,5000)
 }
-function open(){mode.value="list";selectedEvent.value=undefined;dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
+function open(){pending.value=false;cursors.value=[];mode.value="list";selectedEvent.value=undefined;dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
 function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.change=null;void refresh()}
 const time=(v?:string|null)=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—'
 const num=(v:number|null)=>v===null?'—':String(Number(v.toPrecision(6)))
@@ -140,11 +170,20 @@ const series=computed(()=>{
           </div>
         </section>
         <section v-else-if="mode==='events'" class="journal">
-          <h3>状态变化 · 最近 50 条</h3>
+          <div class="toolbar">
+            <h3>状态变化</h3>
+            <template v-if="identity">
+              <label><input type="checkbox" v-model="pending" @change="pageEvents(0)"> 仅未办结</label>
+              <button :disabled="!cursors.length" @click="pageEvents(-1)">上一页</button>
+              <button :disabled="!snapshot.more" @click="pageEvents(1)">下一页</button>
+            </template>
+            <small v-else>最近 50 条</small>
+          </div>
           <p>按采集检查时间倒序排列。右侧显示所选位号当前状态。</p>
           <div class="event-list">
             <button v-for="e in snapshot.events" :key="e.id" :aria-pressed="e.id===selectedEvent" @click="showIncident(e)">
               <b>{{e.tag}} · {{e.state==='good'?'恢复有效':labels[e.state]}}</b>
+              <span v-if="identity && e.state!=='good'">{{e.reviews?.length===2?'已办结':e.reviews?.length?'已签收':'待签收'}}</span>
               <small>{{time(e.checked)}}</small>
             </button>
             <p v-if="!snapshot.events?.length">本台账暂无事件</p>
@@ -154,8 +193,17 @@ const series=computed(()=>{
             <p>采样 {{time(incident.evidence.timestamp)}}　{{num(incident.evidence.value)}} {{incident.evidence.unit}}　{{incident.evidence.quality}}</p>
             <template v-if="incident.state==='review' && incident.evidence.change">
               <p>前五次中位数 {{num(incident.evidence.change.baseline)}} · 变化 {{num(incident.evidence.change.delta)}} {{incident.evidence.unit}} · 复核值 {{incident.evidence.change_limit}}</p>
-              <div v-for="r in incident.evidence.samples" :key="r.stamp">{{time(r.stamp)}}　{{num(r.value)}} {{incident.evidence.unit}}　{{r.quality}}</div>
+              <div class="event-sample" v-for="r in incident.evidence.samples" :key="r.stamp">{{time(r.stamp)}}　{{num(r.value)}} {{incident.evidence.unit}}　{{r.quality}}</div>
             </template>
+            <div v-for="r in incident.reviews" :key="r.action" class="review-entry">
+              <b>{{r.action==='ack'?'签收':'办结'}} · {{r.author}}</b>　{{time(r.created)}}<br>{{r.note}}
+            </div>
+            <form v-if="canReview && nextAction && incident.state!=='good'" @submit.prevent="review">
+              <label>处置备注<textarea v-model="note" required maxlength="500" rows="2" placeholder="填写核查情况或交接说明"></textarea></label>
+              <button :disabled="submitting||!note.trim()">{{nextAction==='ack'?'签收事件':'办结事件'}}</button>
+              <small> 仅登记人工复核，不改变仪表读数。</small>
+            </form>
+            <div role="status">{{feedback}}</div>
             <button @click="mode='map'">定位当前测点</button> <button @click="exportIncident">导出事件依据</button>
           </article>
         </section>
@@ -246,4 +294,9 @@ const series=computed(()=>{
 .event-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;width:100%;overflow-wrap:anywhere}
 .evidence{margin-top:12px;background:#eef5f7;padding:14px;border-radius:10px;line-height:1.6;font-size:13px;overflow-wrap:anywhere}
 .evidence button{margin-top:8px}
+.evidence textarea{display:block;width:100%;border:1px solid #afc5d0;border-radius:6px;background:white;color:#183744;padding:8px;font:inherit}
+.evidence form{padding:10px 0}
+.review-entry{padding:8px 12px;margin:6px 0;background:#fff;border-left:3px solid #158478;white-space:pre-wrap}
+.evidence form button{background:#0a7069;color:white}
+.evidence form button:disabled{opacity:.6}
 </style>

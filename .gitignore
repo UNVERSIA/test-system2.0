@@ -22,3 +22,6 @@ data/processed/
 data/quarantine/
 data/mappings/runtime/
 *.log
+
+frontend/test-results-station/
+backend/access.local.json*

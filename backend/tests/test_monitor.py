@@ -162,7 +162,15 @@ def test_review_is_captured_without_dashboard_and_retains_evidence(gateway):
 
 
 def test_event_window_limited(gateway):
+    gateway.site = "示例站"
     for i in range(60):
         view = tick(gateway, csv_row(1000, i, quality="BAD" if i%2 else "GOOD"), i)
     assert len(view["events"]) == 50
     assert view["events"][0]["id"] > view["events"][-1]["id"]
+    assert view["more"]
+    earlier = gateway.view(now=NOW+timedelta(seconds=60), before=view["events"][-1]["id"])
+    assert not earlier["more"] and len(earlier["events"]) == 10
+    assert earlier["events"][0]["id"] < view["events"][-1]["id"]
+    pending = gateway.view(now=NOW+timedelta(seconds=60), pending=True)
+    assert all(event["state"] != "good" for event in pending["events"])
+    assert len(pending["events"]) == 31

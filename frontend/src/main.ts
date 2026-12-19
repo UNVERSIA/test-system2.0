@@ -1,7 +1,7 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { createRouter, createWebHistory } from "vue-router";
-import App from "./App.vue";
+import App from "./AccessGate.vue";
 import VirtualPlantPage from "./views/VirtualPlantPage.vue";
 import VirtualProcessPage from "./views/VirtualProcessPage.vue";
 import DataIngestionPage from "./views/DataIngestionPage.vue";

@@ -55,6 +55,8 @@ export default defineConfig(async ({ command }) => {
   const api = command === 'serve' && !externalTarget ? await startApi() : null
 
   return {
+    // Prefer source modules over ignored JS left by earlier TypeScript builds.
+    resolve: { extensions: ['.ts','.tsx','.mts','.mjs','.js','.jsx','.json'] },
     plugins: [
       vue(),
       {
