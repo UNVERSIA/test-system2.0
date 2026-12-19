@@ -161,6 +161,7 @@ onUnmounted(() => store.stopPolling());
         <button @click="router.push('/data-ingestion')">数据接入</button>
         <PointBook />
         <button @click="router.push('/process')">查看二维流程</button>
+        <button @click="router.push('/process?view=monitor')">运行总览</button>
         <button @click="showFormula = true">查看公式可信度</button>
       </div>
         <div class="vp-live-status">
@@ -388,7 +389,7 @@ onUnmounted(() => store.stopPolling());
           <article v-for="(alarm, i) in eventLog" :key="alarm.id + i" :class="alarm.severity">
             <time>{{ alarm.timestamp ? new Date(alarm.timestamp).toLocaleString("zh-CN", { hour12: false }) : `T+${alarm.simulation_minute} min` }}</time>
             <strong>{{ alarm.message }}</strong>
-            <button v-if="alarm.unit_id" @click="store.locate(alarm.unit_id)">定位单元</button><p>处理说明：{{ alarm.recoverable_action }}</p>
+            <button v-if="alarm.unit_id" @click="store.locate(alarm.unit_id)">定位单元</button><button v-if="alarm.unit_id" @click="store.locate(alarm.unit_id);router.push('/process?view=monitor')">追踪流程</button><p>处理说明：{{ alarm.recoverable_action }}</p>
           </article>
         </div>
       </section>

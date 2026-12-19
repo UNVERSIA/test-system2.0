@@ -89,6 +89,9 @@ test('模拟数据完成足迹、账户、优化、预测、技术和因子全�
 })
 
 test('烷仔模型、真实配置提示、对话导出与闯关解锁', async ({ page, request }) => {
+  // Never issue test chat requests against a configured service, including reused servers.
+  const health=await (await request.get('/api/health')).json()
+  expect(health.coze_configured,'此用例需要未配置外部助手的独立测试服务').toBe(false)
   await page.goto('/assistant')
   await expect(page.getByTestId('assistant-wanzi-model').locator('.wanzi-pet-container')).toHaveAttribute('data-model-loaded', 'true', { timeout: 30000 })
   await page.getByRole('button', { name: '测试 Coze 连接' }).click()

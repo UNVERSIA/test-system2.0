@@ -132,7 +132,7 @@ const icons=[
 "M8 2h8M10 2v7L4 20q-1 2 2 2h12q3 0 2-2L14 9V2M8 14h8"]
 </script>
 <template>
-  <div class="app-shell" :class="{studio: route.path === '/3d'}">
+  <div class="app-shell" :class="{studio: route.path === '/3d' || (route.path === '/process' && route.query.view==='monitor')}">
     <aside class="main-sidebar">
       <div class="brand-mark">
         <span class="brand-dot" />
