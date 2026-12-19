@@ -1,19 +1,65 @@
 <script setup lang="ts">
 import {computed,ref,onUnmounted} from "vue"
+import VirtualPlantScene from "./VirtualPlantScene.vue"
+import {useVirtualPlantStore} from "../../stores/virtualPlant"
 import {api} from "../../api"
 
 type RecordValue={value:number|null;quality:string;reason:string}
-type Point=RecordValue & {change_limit:number|null;tag:string;area:string;metric:string;name:string;unit:string;source_unit:string;timestamp:string|null;max_age_s:number;age_s:number|null}
+type Point=RecordValue & {unit_id:string;review:boolean;change_limit:number|null;tag:string;area:string;metric:string;name:string;unit:string;source_unit:string;timestamp:string|null;max_age_s:number;age_s:number|null}
 type History=RecordValue & {stamp:string}
-type Snapshot={change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+type Incident={id:number;tag:string;state:string;previous:string|null;checked:string;
+  evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
+  change?:{baseline:number;delta:number};samples:History[]}}
+type Snapshot={events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+const plant=useVirtualPlantStore()
+const scene=ref<InstanceType<typeof VirtualPlantScene>>()
+const mode=ref<"list"|"map"|"events">("list")
+const selectedEvent=ref<number>()
 const dialog=ref<HTMLDialogElement>()
 const snapshot=ref<Snapshot>({status:'starting',points:[],history:[]})
 const tag=ref(''),filter=ref(''),issues=ref(false)
 const active=computed(()=>snapshot.value.points.find(p=>p.tag===tag.value))
-const count=computed(()=>snapshot.value.points.filter(p=>p.reason!=='good').length)
-const visible=computed(()=>snapshot.value.points.filter(p=>(!issues.value||p.reason!=='good') &&
+const needsReview=(p:Point)=>p.review||p.reason!=="good"
+const count=computed(()=>snapshot.value.points.filter(needsReview).length)
+const incident=computed(()=>snapshot.value.events?.find(e=>e.id===selectedEvent.value))
+const group=computed(()=>snapshot.value.points.filter(p=>p.unit_id===active.value?.unit_id))
+function locate(id:string){
+  const matches=snapshot.value.points.filter(p=>p.unit_id===id)
+  const selected=matches.find(needsReview) || matches[0]
+  if(selected)select(selected)
+}
+const overlay=computed(()=>{
+  const markers:Record<string,{reading:string;issue:boolean}>={}
+  for(const p of snapshot.value.points){
+    if(markers[p.unit_id])continue
+    const peers=snapshot.value.points.filter(q=>q.unit_id===p.unit_id)
+    const problem=peers.filter(needsReview).length
+    const reading=peers.length>1?peers.length+" 点 · "+problem+" 待核查":
+      p.value===null?labels[p.reason]:num(p.value)+" "+p.unit
+    markers[p.unit_id]={reading,issue:problem>0}
+  }
+  return {labels:markers,selected:active.value?.unit_id||""}
+})
+function showIncident(e:Incident){
+  const p=snapshot.value.points.find(q=>q.tag===e.tag)
+  if(p){select(p);selectedEvent.value=e.id}
+}
+function exportIncident(){
+  const event=incident.value, point=active.value, data=snapshot.value
+  if(!event||!point||point.tag!==event.tag)return
+  const {tag,name,area,unit_id,source_unit,unit,metric,max_age_s}=point
+  const record={schema:"gateway-event-v1",site:data.site,revision:data.revision,synthetic:data.synthetic,
+    point:{tag,name,area,unit_id,source_unit,unit,metric,max_age_s},event}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}))
+  const link=document.createElement("a")
+  link.href=url
+  link.download="gateway-event-"+event.id+".json"
+  link.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+const visible=computed(()=>snapshot.value.points.filter(p=>(!issues.value||needsReview(p)) &&
   [p.area,p.tag,p.name].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase())))
-const labels:Record<string,string>={good:'有效',missing:'空值',absent:'本批缺报',stale:'过期',unit:'单位不符',quality:'质量异常',invalid:'数值异常',
+const labels:Record<string,string>={review:"甲烷变化",good:'有效',missing:'空值',absent:'本批缺报',stale:'过期',unit:'单位不符',quality:'质量异常',invalid:'数值异常',
   starting:'正在读取网关状态',disabled:'未配置只读网关。请由部署人员设置 WATER_GATEWAY_DIR 并重启服务。',register:'测点台账不可用，请核对工艺单元、单位和位号。',offline:'无法读取快照或采集心跳超时。',format:'快照格式错误、位号重复、未登记或时间异常。',conflict:'时间回退或同一时刻读数冲突，本批未接收。',storage:'本机监测缓存不可用。',failed:'监测服务连接失败。'}
 let timer:number|undefined, request:AbortController|undefined
 function stop(){window.clearTimeout(timer);request?.abort()}
@@ -26,6 +72,7 @@ async function refresh(){
   try{
     const {data}=await api.get<Snapshot>('/virtual-plant/monitor',{params:{tag:tag.value},timeout:4500,signal:controller.signal})
     if(controller.signal.aborted)return
+    if(snapshot.value.revision!==data.revision)selectedEvent.value=undefined
     snapshot.value=data
     if(data.points.length&&!active.value){
       tag.value=data.points[0].tag
@@ -37,8 +84,8 @@ async function refresh(){
   }
   timer=window.setTimeout(refresh,5000)
 }
-function open(){dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
-function select(p:Point){tag.value=p.tag;snapshot.value.history=[];snapshot.value.change=null;void refresh()}
+function open(){mode.value="list";selectedEvent.value=undefined;dialog.value?.showModal();snapshot.value={status:'starting',points:[],history:[]};void refresh()}
+function select(p:Point){selectedEvent.value=undefined;tag.value=p.tag;snapshot.value.history=[];snapshot.value.change=null;void refresh()}
 const time=(v?:string|null)=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—'
 const num=(v:number|null)=>v===null?'—':String(Number(v.toPrecision(6)))
 const range=computed(()=>{
@@ -57,7 +104,7 @@ const series=computed(()=>{
 </script>
 <template>
   <button class="open-monitor" @click="open">只读网关监测 ↗</button>
-  <dialog ref="dialog" aria-label="只读网关监测" class="gateway" @close="stop">
+  <dialog ref="dialog" :class="{wide:mode!=='list'}" aria-label="只读网关监测" class="gateway" @close="stop();mode='list';selectedEvent=undefined">
     <header><div><small>运行监测　/　只读</small><h2>{{snapshot.site||'网关状态'}}</h2></div>
       <b v-if="snapshot.status==='connected'">{{snapshot.synthetic?'合成联调数据':'网关记录 · 来源待现场核实'}}</b>
       <button @click="refresh">立即刷新</button><button @click="dialog?.close()">关闭监测</button>
@@ -69,13 +116,55 @@ const series=computed(()=>{
     <template v-else>
       <div class="strip">采集检查　{{time(snapshot.checked)}}　 ·　每 5 秒刷新　 ·　{{snapshot.points.length}} 个测点
         <strong>需核查 {{count}}</strong>　台账 {{snapshot.revision?.slice(0,8)}}</div>
+      <nav aria-label="网关视图">
+        <button :aria-pressed="mode==='list'" @click="mode='list'">全部测点</button>
+        <button :aria-pressed="mode==='map'" @click="mode='map'">三维定位</button>
+        <button :aria-pressed="mode==='events'" @click="mode='events'">事件记录</button>
+      </nav>
       <div class="columns">
-        <section>
+        <section v-if="mode==='map'" class="map-panel">
+          <div class="toolbar">
+            <span>示意布置 · 仅标注接入单元</span>
+            <button @click="scene?.resetView()">全厂</button>
+            <button @click="scene?.focusUnit()">聚焦所选</button>
+          </div>
+          <div class="gateway-map">
+            <VirtualPlantScene v-if="plant.config" ref="scene" :gateway="overlay" @locate="locate"/>
+            <p v-else>无法读取厂区布局，可切回全部测点查看读数。</p>
+          </div>
+          <p>橙色表示需核查。无标签的构筑物仅用于定位，不显示模拟液位、流向或设备运行状态。</p>
+          <div class="group">
+            <button v-for="p in group" :key="p.tag" :aria-pressed="p.tag===tag" @click="select(p)">
+              {{p.name}} · {{p.tag}}　{{needsReview(p)?labels[p.review?'review':p.reason]:num(p.value)+' '+p.unit}}
+            </button>
+          </div>
+        </section>
+        <section v-else-if="mode==='events'" class="journal">
+          <h3>状态变化 · 最近 50 条</h3>
+          <p>按采集检查时间倒序排列。右侧显示所选位号当前状态。</p>
+          <div class="event-list">
+            <button v-for="e in snapshot.events" :key="e.id" :aria-pressed="e.id===selectedEvent" @click="showIncident(e)">
+              <b>{{e.tag}} · {{e.state==='good'?'恢复有效':labels[e.state]}}</b>
+              <small>{{time(e.checked)}}</small>
+            </button>
+            <p v-if="!snapshot.events?.length">本台账暂无事件</p>
+          </div>
+          <article v-if="incident" class="evidence">
+            <b>历史记录 #{{incident.id}} · {{incident.tag}} · {{labels[incident.state]}}</b>
+            <p>采样 {{time(incident.evidence.timestamp)}}　{{num(incident.evidence.value)}} {{incident.evidence.unit}}　{{incident.evidence.quality}}</p>
+            <template v-if="incident.state==='review' && incident.evidence.change">
+              <p>前五次中位数 {{num(incident.evidence.change.baseline)}} · 变化 {{num(incident.evidence.change.delta)}} {{incident.evidence.unit}} · 复核值 {{incident.evidence.change_limit}}</p>
+              <div v-for="r in incident.evidence.samples" :key="r.stamp">{{time(r.stamp)}}　{{num(r.value)}} {{incident.evidence.unit}}　{{r.quality}}</div>
+            </template>
+            <button @click="mode='map'">定位当前测点</button> <button @click="exportIncident">导出事件依据</button>
+          </article>
+        </section>
+        <section v-else>
           <div class="toolbar"><input v-model="filter" aria-label="搜索网关测点" placeholder="位号、区域、测点名"><label><input type="checkbox" v-model="issues"> 仅需核查</label></div>
           <div class="inventory">
             <button v-for="p in visible" :key="p.tag" :aria-pressed="tag===p.tag" @click="select(p)">
               <span>{{p.name}}<small>{{p.area}} · {{p.tag}}</small></span>
-              <span>{{num(p.value)}} {{p.unit}}<small :class="{warn:p.reason!=='good'}">{{labels[p.reason]}} · {{p.age_s===null?'无时间':p.age_s+' 秒前'}}</small></span>
+              <span>{{num(p.value)}} {{p.unit}}<small :class="{warn:needsReview(p)}">{{labels[p.review?'review':p.reason]}} · {{p.age_s===null?'无时间':p.age_s+' 秒前'}}</small></span>
             </button>
             <p v-if="!visible.length">没有符合条件的测点</p>
           </div>
@@ -140,4 +229,21 @@ const series=computed(()=>{
 .instrument aside.review{background:#fff1db;color:#893c10}
 .instrument svg{width:100%;background:#f6fafb;border-radius:8px}
 .recent{max-height:86px;overflow:auto;line-height:1.9}
+.gateway.wide{width:min(1480px,97vw)}
+.gateway nav{display:flex;gap:6px;margin:14px 16px 0}
+.gateway nav button,.gateway .toolbar button,.gateway .group button{padding:7px 13px;font-size:13px}
+.gateway button[aria-pressed=true]{background:#dff5f0;color:#085e55;border-color:#07857d}
+.wide .columns{grid-template-columns:55% 45%}
+.gateway-map{min-height:345px;height:44vh;position:relative;overflow:hidden;border-radius:10px;margin-top:12px}
+.gateway-map :deep(.vp-unit-label){font-size:13px;background:#12374b;color:white;padding:6px 10px;border:1px solid white;box-shadow:0 3px 10px #102e4050}
+.gateway-map :deep(.vp-unit-label.risk-attention){background:#923d0f}
+.gateway-map :deep(.vp-unit-label.selected){outline:3px solid #16d9c0}
+.gateway-map :deep(.vp-reading){display:block;color:white;font-size:12px}
+.group{display:flex;gap:8px;flex-wrap:wrap}
+.gateway .journal h3{margin-top:0}
+.journal p,.map-panel p{color:#4e6974;font-size:13px}
+.event-list{max-height:23vh;overflow:auto}
+.event-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;width:100%;overflow-wrap:anywhere}
+.evidence{margin-top:12px;background:#eef5f7;padding:14px;border-radius:10px;line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+.evidence button{margin-top:8px}
 </style>

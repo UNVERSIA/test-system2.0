@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 from statistics import median
 import math
 import os
@@ -118,6 +119,50 @@ def methane_change(point, history):
             "delta": delta, "from": window[0]["stamp"], "to": window[-2]["stamp"]}
 
 
+def point_state(point, row, now):
+    stamp, value, unit, quality, reason = row or (
+        None, None, convert_value(point.metric, 1, point.unit)[1], "", "absent")
+    age = (now-datetime.fromisoformat(stamp)).total_seconds() if stamp else None
+    if age is not None and (age < 0 or age > point.max_age_s):
+        reason, value = "stale", None
+    return dict(timestamp=stamp, value=value, unit=unit, quality=quality, reason=reason,
+                age_s=int(age) if age is not None else None, change_limit=point.change_limit, max_age_s=point.max_age_s)
+
+
+def record_transitions(db, key, points, rows, now):
+    """Evaluate all tags inside the readings transaction, including absent tags."""
+    db.execute("""CREATE TABLE IF NOT EXISTS events (
+        id INTEGER PRIMARY KEY, revision TEXT, tag TEXT, checked TEXT,
+        previous TEXT, state TEXT, evidence TEXT)""")
+    db.execute("CREATE INDEX IF NOT EXISTS event_tag ON events(revision,tag,id)")
+    db.execute("CREATE INDEX IF NOT EXISTS event_revision ON events(revision,id)")
+    changes = {}
+    for tag, point in points.items():
+        current = point_state(point, rows.get(tag), now)
+        window = []
+        if point.change_limit is not None:
+            cursor = db.execute("""SELECT stamp, value, reason, quality FROM readings
+                WHERE revision=? AND tag=? ORDER BY stamp DESC LIMIT 6""", (key, tag))
+            window = [dict(zip(("stamp", "value", "reason", "quality"), r)) for r in cursor][::-1]
+            changes[tag] = methane_change(current, window)
+        state = current["reason"]
+        if changes.get(tag, {}).get("status") == "review":
+            state = "review"
+        prior = db.execute("""SELECT state FROM events WHERE revision=? AND tag=?
+            ORDER BY id DESC LIMIT 1""", (key, tag)).fetchone()
+        previous = prior[0] if prior else None
+        if previous == state or (previous is None and state == "good"):
+            continue
+        evidence = dict(**current, change=changes.get(tag), samples=window if state == "review" else [])
+        db.execute("""INSERT INTO events(revision,tag,checked,previous,state,evidence)
+            VALUES(?,?,?,?,?,?)""", (key, tag, now.isoformat(), previous, state,
+            json.dumps(evidence, ensure_ascii=False, allow_nan=False)))
+    events = [dict(id=i, tag=t, checked=c, previous=p, state=s, evidence=json.loads(e))
+              for i,t,c,p,s,e in db.execute("""SELECT id,tag,checked,previous,state,evidence
+                FROM events WHERE revision=? ORDER BY id DESC LIMIT 50""", (key,))]
+    return changes, events
+
+
 class Collector:
     def __init__(self, folder: Path, database: Path, units: dict[str, str]):
         self.folder, self.database, self.units = folder, database, units
@@ -162,12 +207,14 @@ class Collector:
                     db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
                         (SELECT stamp FROM readings WHERE revision=? AND tag=?
                          ORDER BY stamp DESC LIMIT 1 OFFSET 119)""", args + args)
+                changes, events = record_transitions(db, key, points, rows, now)
         except ValueError:
             return self.fail("conflict", now)
         except (OSError, sqlite3.Error):
             return self.fail("storage", now)
         with self.lock:
             self.register, self.key, self.rows = reg, key, rows
+            self.changes, self.events = changes, events
             self.checked, self.error = now, None
 
     def fail(self, code, now):
@@ -183,22 +230,21 @@ class Collector:
             if not 0 <= (now-self.checked).total_seconds() <= 15:
                 return dict(result, status="offline")
             reg, key, rows = self.register, self.key, self.rows
+            changes, result["events"] = self.changes, self.events
         for p in reg.points:
             row = rows.get(p.tag)
-            stamp, value, unit, quality, reason = row or (None, None, convert_value(p.metric, 1, p.unit)[1], "", "absent")
-            age = (now-datetime.fromisoformat(stamp)).total_seconds() if stamp else None
-            if age is not None and (age < 0 or age > p.max_age_s):
-                reason, value = "stale", None
-            result["points"].append(dict(**p.model_dump(exclude={"unit"}), source_unit=p.unit,
-                area=self.units[p.unit_id], timestamp=stamp, value=value, unit=unit, quality=quality,
-                age_s=int(age) if age is not None else None, reason=reason))
+            state = point_state(p, row, now)
+            review = state["reason"] == "good" and changes.get(p.tag, {}).get("status") == "review"
+            result["points"].append(dict(**p.model_dump(exclude={"unit", "change_limit", "max_age_s"}),
+                source_unit=p.unit, area=self.units[p.unit_id], review=review, **state))
         current = next((p for p in result["points"] if p["tag"] == selected), None)
         if current:
             try:
                 with closing(sqlite3.connect(self.database, timeout=2)) as db:
                     db.row_factory = sqlite3.Row
                     history = db.execute("""SELECT stamp,value,quality,reason FROM readings
-                        WHERE revision=? AND tag=? ORDER BY stamp DESC LIMIT 120""", (key, selected))
+                        WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",
+                        (key, selected, rows[selected][0] if selected in rows else now.isoformat()))
                     result["history"] = list(reversed([dict(r) for r in history]))
                     result["change"] = methane_change(current, result["history"])
             except sqlite3.Error:

@@ -10,8 +10,20 @@ import {
 } from "../../stores/virtualPlant";
 
 const store = useVirtualPlantStore();
-const props = defineProps<{ layer?: "name" | "methane" | "ch4_concentration" }>();
+type Overlay = {selected:string; labels:Record<string,{reading:string;issue:boolean}>}
+const emit = defineEmits<{locate:[unitId:string]}>()
+const props = defineProps<{ gateway?:Overlay; layer?: "name" | "methane" | "ch4_concentration" }>();
+const selectedId = computed(()=>props.gateway?.selected ?? store.selectedUnitId)
+function selectedLayout(){
+  return store.config?.units.find(u=>u.id===selectedId.value)?.visual_layout
+}
+function chooseUnit(id:string){
+  if(props.gateway){
+    if(props.gateway.labels[id]) emit("locate",id)
+  } else void store.selectUnit(id)
+}
 const readings = computed(() => {
+  if(props.gateway) return new Map(Object.entries(props.gateway.labels).map(([id,item])=>[id,item.reading]))
   const state = store.state;
   const result = new Map<string, string>();
   if (!state || !props.layer || props.layer === "name") return result;
@@ -399,6 +411,7 @@ function buildUnit(unit: UnitConfig) {
       body = createBuilding(group, unit);
   }
   unitBodies.set(unit.id, body);
+  if (props.gateway) return;
   createEquipment(group, unit);
   createSensors(group, unit);
 }
@@ -500,8 +513,12 @@ function buildBubbles() {
 }
 function buildScene() {
   store.config!.units.forEach(buildUnit);
-  store.config!.connections.forEach(buildConnection);
-  buildBubbles();
+  if (!props.gateway) {
+    store.config!.connections.forEach(buildConnection);
+    buildBubbles();
+  } else {
+    waterSurfaces.forEach(w=>w.visible=false);
+  }
   labels.value = store.config!.units.map((unit) => ({
     id: unit.id,
     name: unit.name,
@@ -512,6 +529,14 @@ function buildScene() {
   }));
 }
 function updateVisualState() {
+  if (props.gateway) {
+    unitBodies.forEach((body,id)=>{
+      const mat = body.material as THREE.MeshStandardMaterial;
+      mat.emissive.setHex(props.gateway!.labels[id]?.issue ? 0xe17e24 : 0x00a9aa)
+      mat.emissiveIntensity = id === selectedId.value ? .48 : 0;
+    })
+    return;
+  }
   const state = store.state;
   if (!state) return;
   state.units.forEach((unit) => {
@@ -534,7 +559,7 @@ function updateVisualState() {
       const risk = riskColors[unit.methane_risk];
       mat.emissive.setHex(risk);
       mat.emissiveIntensity =
-        unit.unit_id === store.selectedUnitId
+        unit.unit_id === selectedId.value
           ? 0.34
           : unit.methane_risk === "normal"
             ? 0.06
@@ -588,27 +613,27 @@ function updateLabels() {
   if (!host.value || !store.config) return;
   const width = host.value.clientWidth,
     height = host.value.clientHeight;
-  const byId = new Map(store.state?.units.map((unit) => [unit.unit_id, unit]));
+  const byId = new Map(props.gateway ? [] : store.state?.units.map((unit) => [unit.unit_id, unit]));
   const projected = labels.value.map((label) => {
     const group = unitGroups.get(label.id);
     if (!group) return label;
     const v = group.position.clone();
     v.y = store.config!.units.find(unit => unit.id === label.id)!.visual_layout.size[1]
-      + (label.id === store.selectedUnitId && store.selectedSensorId ? 1.65 : 1.08);
+      + (!props.gateway && label.id === selectedId.value && store.selectedSensorId ? 1.65 : 1.08);
     v.project(camera);
     return {
       ...label,
       x: (v.x * 0.5 + 0.5) * width,
       y: (-0.5 * v.y + 0.5) * height,
-      visible: store.showLabels && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
-      risk: byId.get(label.id)?.methane_risk || "normal",
+      visible: (props.gateway ? Boolean(props.gateway.labels[label.id]) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
+      risk: props.gateway ? (props.gateway.labels[label.id]?.issue ? "attention" : "unknown") : byId.get(label.id)?.methane_risk || "normal",
     };
   });
   const h = readings.value.size ? 23 : 14;
   const reserved = [{ x:154, y:height-28, half:154, h:28 }, { x:width-136, y:height-18, half:136, h:18 }];
   // Keep the selected unit nearest its projection, then clear nearby labels.
   for (const label of [...projected].sort((a,b) =>
-      Number(b.id === store.selectedUnitId) - Number(a.id === store.selectedUnitId))) {
+      Number(b.id === selectedId.value) - Number(a.id === selectedId.value))) {
     if (!label.visible) continue;
     label.anchorX = label.x;
     label.anchorY = label.y + 10;
@@ -659,6 +684,7 @@ function pick(event: PointerEvent) {
     .find((item) => item.object.userData.unitId);
   if (!hit) return;
   const data = hit.object.userData;
+  if (props.gateway) return chooseUnit(data.unitId);
   if (data.objectType === "equipment")
     store.selectEquipment(data.unitId, data.objectId);
   else if (data.objectType === "sensor")
@@ -666,9 +692,9 @@ function pick(event: PointerEvent) {
   else void store.selectUnit(data.unitId);
 }
 function inspect() {
-  const cfg=store.selectedConfig?.visual_layout;
+  const cfg=selectedLayout();
   if(!cfg) return;
-  store.autoCruise=false;
+  if (!props.gateway) store.autoCruise=false;
   const [x,,z]=cfg.position, [w,h,d]=cfg.size;
   controls.target.set(x,h*.86,z);
   const tank=cfg.structure.includes("tank");
@@ -676,28 +702,28 @@ function inspect() {
   controls.update();
 }
 function resetView() {
-  store.autoCruise=false;
+  if (!props.gateway) store.autoCruise=false;
   camera.position.set(12, 27, 34);
   controls.target.set(0, 0, -2);
   controls.update();
 }
 function topView() {
-  store.autoCruise=false;
+  if (!props.gateway) store.autoCruise=false;
   camera.position.set(0, 42, 0.1);
   controls.target.set(0, 0, 0);
   controls.update();
 }
 function birdView() {
-  store.autoCruise=false;
+  if (!props.gateway) store.autoCruise=false;
   camera.position.set(26, 24, 30);
   controls.target.set(0, 0, -2);
   controls.update();
 }
 function focusUnit() {
-  const group = unitGroups.get(store.selectedUnitId);
-  const layout = store.selectedConfig?.visual_layout;
+  const group = unitGroups.get(selectedId.value);
+  const layout = selectedLayout();
   if (!group || !layout || !controls) return;
-  store.autoCruise = false;
+  if (!props.gateway) store.autoCruise = false;
   const center = group.position.clone();
   center.y = layout.size[1] / 2;
   const distance = Math.max(13, Math.max(...layout.size) * 2.15);
@@ -706,7 +732,7 @@ function focusUnit() {
   controls.update();
   updateLabels();
 }
-watch(() => store.focusRequest, count => { if (count) focusUnit(); });
+watch(() => store.focusRequest, count => { if (!props.gateway && count) focusUnit(); });
 defineExpose({ inspect, resetView, topView, birdView, focusUnit });
 
 function initializeScene() {
@@ -753,7 +779,7 @@ function initializeScene() {
     const frameTime = performance.now();
     const dt = Math.min(0.1, (frameTime - lastFrame) / 1000);
     lastFrame = frameTime;
-    if (store.animationEnabled) {
+    if (!props.gateway && store.animationEnabled) {
       const t = performance.now() * 0.001;
       normalMap.offset.set(t*.031,t*.019);
       mixers.forEach(mesh => { if (mesh.userData.operating) mesh.rotation.y += dt * 2; });
@@ -780,7 +806,7 @@ function initializeScene() {
         position.needsUpdate = true;
       }
     }
-    if (store.autoCruise) {
+    if (!props.gateway && store.autoCruise) {
       cruiseAngle += dt * 0.08;
       camera.position.x = Math.cos(cruiseAngle) * 35;
       camera.position.z = Math.sin(cruiseAngle) * 35;
@@ -802,7 +828,7 @@ function initializeScene() {
   };
   animate();
   sceneReady.value = true;
-  if (store.focusRequest) focusUnit();
+  if (!props.gateway && store.focusRequest) focusUnit();
 }
 function retryScene() {
   cancelAnimationFrame(frame);
@@ -813,8 +839,8 @@ function retryScene() {
   catch { sceneError.value = "三维渲染初始化失败。请启用浏览器硬件加速，或使用页面右侧工艺区列表查看和编辑参数。"; }
 }
 onMounted(retryScene);
-watch(() => store.state, updateVisualState, { deep: false });
-watch(() => [store.selectedUnitId, store.selectedSensorId, store.showPipelines], updateVisualState);
+watch(() => props.gateway || store.state, updateVisualState);
+watch(() => [selectedId.value, store.selectedSensorId, store.showPipelines], updateVisualState);
 watch(() => store.showLabels, updateLabels);
 onUnmounted(() => {
   cancelAnimationFrame(frame);
@@ -836,12 +862,12 @@ onUnmounted(() => {
 <template>
   <div ref="host" class="vp-scene-host" data-testid="virtual-plant-scene">
     <canvas ref="canvas" aria-label="虚拟水厂三维场景" :class="{ ready: sceneReady }" />
-    <div v-if="!sceneReady" class="vp-scene-placeholder"><strong>{{ sceneError ? '三维场景未能启动' : '正在构建水厂三维场景…' }}</strong><p>{{ sceneError || '正在初始化设备、水面、工艺管线与灯光。' }}</p><button v-if="sceneError" @click="retryScene">重试三维渲染</button><div v-if="sceneError" class="vp-fallback-units"><button v-for="unit in store.config?.units || []" :key="unit.id" @click="store.selectUnit(unit.id)">{{ unit.name }}</button></div></div>
+    <div v-if="!sceneReady" class="vp-scene-placeholder"><strong>{{ sceneError ? '三维场景未能启动' : '正在构建水厂三维场景…' }}</strong><p>{{ sceneError || '正在初始化设备、水面、工艺管线与灯光。' }}</p><button v-if="sceneError" @click="retryScene">重试三维渲染</button><div v-if="sceneError" class="vp-fallback-units"><button v-for="unit in store.config?.units || []" :key="unit.id" @click="chooseUnit(unit.id)">{{ unit.name }}</button></div></div>
     <div class="vp-scene-vignette" />
     <svg class="vp-leaders" width="100%" height="100%" aria-hidden="true">
       <line v-for="label in labels.filter(l => l.visible)" :key="label.id"
         :x1="label.x" :y1="label.y-8" :x2="label.anchorX" :y2="label.anchorY"
-        :stroke="label.id === store.selectedUnitId ? '#0a645b' : '#486e79'" />
+        :stroke="label.id === selectedId ? '#0a645b' : '#486e79'" />
     </svg>
     <button
       v-for="label in labels"
@@ -850,15 +876,15 @@ onUnmounted(() => {
       class="vp-unit-label"
       :class="[
         `risk-${label.risk}`,
-        { selected: store.selectedUnitId === label.id },
+        { selected: selectedId === label.id },
       ]"
       :style="{ left: `${label.x}px`, top: `${label.y}px` }"
-      @click.stop="store.selectUnit(label.id)"
+      @click.stop="chooseUnit(label.id)"
     >
       {{ label.name }}
       <strong v-if="readings.size" class="vp-reading">{{ readings.get(label.id) }}</strong>
     </button>
-    <div v-if="layer !== 'ch4_concentration'" class="vp-scene-legend"><span>水中甲烷 · 示范分级</span>
+    <div v-if="!gateway && layer !== 'ch4_concentration'" class="vp-scene-legend"><span>水中甲烷 · 示范分级</span>
       <span><i class="normal" />正常</span
       ><span><i class="attention" />关注</span
       ><span><i class="high" />较高</span

@@ -33,3 +33,7 @@ backend/app/forecast.py 通过子进程调用旧模型。仅在独立验证 Tens
 ## 只读网关交接
 
 [协议与复现步骤](GATEWAY.md)。backend/app/main.py 的 lifespan 启停单机采集器，data_ingestion/monitor.py 读取台账和快照。默认禁用。前端入口为数据接入页的 GatewayMonitor.vue。数据与示范、回放隔离。新增 backend/research/demo_gateway.py，可独立生成合成流。下一步处理站点授权、旧版本保留期、跨页面定位和事件审计。
+
+## 网关事件与工艺定位交接
+
+单机 SQLite events 表由 monitor.record_transitions 在写入采样的同一事务内创建和更新。事件使用版本和位号隔离，状态去重跨进程重启有效。GatewayMonitor.vue 提供详情、历史 JSON、三维定位入口。VirtualPlantScene.vue 接收独立 gateway 参数，只复用几何和相机。网关视图不调用仿真选择和控制，不显示推测的液位、设备或管线动画。监测页关闭时卸载地图。下一步仍需用户身份、厂站授权、事件签收、记录留存策略、真实图纸和现场数据验证。

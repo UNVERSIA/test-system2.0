@@ -118,3 +118,51 @@ def test_api_isolated_and_read_only(gateway, monkeypatch):
         gateway.poll()
         assert client.get(url+"?tag=CH4").json()["synthetic"]
         assert client.get("/api/virtual-plant/state").json()["data_mode"] == mode
+
+
+def test_events_survive_restart_and_distinguish_freshness(gateway):
+    one = tick(gateway, csv_row())
+    assert [(e["tag"], e["state"]) for e in one["events"]] == [("B", "absent")]
+    newer = create(gateway.folder)
+    assert tick(newer, csv_row(), 10)["events"] == one["events"]
+    stale = tick(newer, csv_row(), 16)
+    assert stale["events"][0]["state"] == "stale"
+    assert stale["events"][0]["evidence"]["value"] is None
+    recovered = tick(newer, csv_row(200, 17), 17)
+    assert recovered["events"][0]["state"] == "good"
+    assert recovered["events"][0]["previous"] == "stale"
+    assert len(recovered["events"]) == 3
+    assert tick(newer, csv_row(200, 17), 18)["events"] == recovered["events"]
+    assert tick(newer, csv_row(100, 17), 19)["status"] == "conflict"
+    assert tick(newer, csv_row(200, 17), 20)["events"] == recovered["events"]
+
+
+def test_review_is_captured_without_dashboard_and_retains_evidence(gateway):
+    reg = gateway.folder/"register.json"
+    cfg = dict(site="复核站", synthetic=True, points=[dict(POINT, change_limit=.05)])
+    reg.write_text(json.dumps(cfg), "utf8")
+    for i in range(6):
+        (gateway.folder/"latest.csv").write_text(HEADER+csv_row(1000 if i<5 else 2000, i), "utf8")
+        gateway.poll(NOW+timedelta(seconds=i))
+    view = gateway.view(now=NOW+timedelta(seconds=5))
+    assert view["points"][0]["review"]
+    event = view["events"][0]
+    assert event["state"] == "review"
+    assert len(event["evidence"]["samples"]) == 6
+    assert event["evidence"]["change"]["delta"] == pytest.approx(.1)
+    assert tick(gateway, csv_row(2100, 6), 6)["events"] == [event]
+    for i in range(7, 129):
+        view = tick(gateway, csv_row(1000, i), i)
+    assert view["events"][-1] == event
+    assert view["events"][0]["state"] == "good"
+    assert view["history"][0]["stamp"] > event["evidence"]["timestamp"]
+    cfg["site"] = "另一站"
+    reg.write_text(json.dumps(cfg), "utf8")
+    assert tick(gateway, csv_row(1000, 129), 129)["events"] == []
+
+
+def test_event_window_limited(gateway):
+    for i in range(60):
+        view = tick(gateway, csv_row(1000, i, quality="BAD" if i%2 else "GOOD"), i)
+    assert len(view["events"]) == 50
+    assert view["events"][0]["id"] > view["events"][-1]["id"]
