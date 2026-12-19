@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { reading, isHeld } from "../components/virtual-plant/reading";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import PlantOverview from "../components/virtual-plant/PlantOverview.vue"
+import { useRoute, useRouter } from "vue-router";
 import PointHistory from "../components/virtual-plant/PointHistory.vue";
 import PointBook from "../components/virtual-plant/PointBook.vue";
 import GasRate from "../components/virtual-plant/GasRate.vue";
@@ -13,6 +14,16 @@ import { useVirtualPlantStore, type Availability, type EquipmentStatus } from ".
 
 const router = useRouter();
 const store = useVirtualPlantStore();
+const route=useRoute()
+const simple=computed(()=>route.query.view!=="studio" && store.state?.data_mode==="DEMO" && !store.focusRequest)
+async function resumeDemo(){
+  await router.replace("/3d?view=studio")
+  await store.switchDemo()
+}
+function openTools(alarms:boolean){
+  if(alarms)activeBottom.value="alarms"
+  router.push("/3d?view=studio")
+}
 const inspecting=ref(false)
 function nextStop(offset:number){
   const list=store.config?.units
@@ -151,6 +162,7 @@ onUnmounted(() => store.stopPolling());
     <div v-if="store.loading" class="vp-loading">
       正在装载水厂配置与{{ isUploaded ? "上传数据回放" : "示范仿真" }}状态…
     </div>
+    <PlantOverview v-else-if="store.config && store.state && simple" :clock="simulationClock" @tools="openTools"/>
     <template v-else-if="store.config && store.state">
       <header class="vp-commandbar">
         <div class="vp-command-title">
@@ -158,6 +170,7 @@ onUnmounted(() => store.stopPolling());
           <h2>{{ isUploaded ? (store.state.replay?.site || "未分配") + " · 回放示意" : store.config.plant_name }}</h2>
         </div>
       <div class="vp-page-tools">
+        <button v-if="!isUploaded" @click="store.focusRequest=0;router.push('/3d')">厂区总览</button>
         <button @click="router.push('/data-ingestion')">数据接入</button>
         <PointBook />
         <button @click="router.push('/process')">查看二维流程</button>
@@ -199,7 +212,7 @@ onUnmounted(() => store.stopPolling());
             <div v-else class="vp-replay-notice">
               <strong>{{ store.state.replay?.site }} · {{ store.state.replay?.progress_saved ? "进度已保存" : "进度未保存" }}</strong>
               <p>上传数据只读回放，不运行示范场景、动力学模型或设备控制。</p>
-              <button @click="store.switchDemo">切回 DEMO</button>
+              <button @click="resumeDemo">切回 DEMO</button>
             </div>
             <div class="vp-control-buttons">
               <button class="primary" :disabled="store.state.running" @click="store.start">启动</button>

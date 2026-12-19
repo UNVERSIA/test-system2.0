@@ -13,7 +13,7 @@ test.afterEach(async () => { expect(errors).toEqual([]) })
 
 test('3D场景、工艺参数编辑、全局设置和2D编辑器可用', async ({ page, request }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await expect(page.locator('.vp-unit-label')).toHaveCount(16)
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveClass(/ready/)
   await page.screenshot({ path: 'test-results/3d-1920.png', fullPage: true })

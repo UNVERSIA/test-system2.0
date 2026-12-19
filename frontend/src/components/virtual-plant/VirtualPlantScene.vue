@@ -14,7 +14,7 @@ import {
 const store = useVirtualPlantStore();
 type Overlay = {selected:string; labels:Record<string,{reading:string;issue:boolean}>}
 const emit = defineEmits<{locate:[unitId:string]}>()
-const props = defineProps<{ gateway?:Overlay; layer?: "name" | "methane" | "ch4_concentration" }>();
+const props = defineProps<{ gateway?:Overlay; showcase?:boolean; night?:boolean; pins?:boolean; layer?: "name" | "methane" | "ch4_concentration" }>();
 const selectedId = computed(()=>props.gateway?.selected ?? store.selectedUnitId)
 function selectedLayout(){
   return store.config?.units.find(u=>u.id===selectedId.value)?.visual_layout
@@ -22,7 +22,7 @@ function selectedLayout(){
 function chooseUnit(id:string){
   if(props.gateway){
     if(props.gateway.labels[id]) emit("locate",id)
-  } else void store.selectUnit(id)
+  } else { void store.selectUnit(id); emit("locate",id) }
 }
 const readings = computed(() => {
   if(props.gateway) return new Map(Object.entries(props.gateway.labels).map(([id,item])=>[id,item.reading]))
@@ -291,6 +291,18 @@ function createBuilding(
     for(let i=0;i<6;i++) parts.push([0.72,0.04,0.055,x,sy+0.71,-sz*0.31+(i-2.5)*0.12,"#b6c7cc"]);
   }
   addDetails(group,unit.id,parts);
+  if(props.night){
+    const lights:Part[]=[]
+    for(const side of [-1,1]){
+      for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+        lights.push([.035,sy*.154,sz*.043,side*(sx/2+.096),sy*.58,sz*((i-1.5)*.225+(j-1)*.052),"#ffd389"])
+      }
+      if(!equipmentHall)for(let j=0;j<3;j++)
+        lights.push([sx*.049,.37,.032,side*sx*.32+(j-1)*sx*.058,sy*.65,sz/2+.064,"#ffd389"])
+    }
+    const panes=addDetails(group,unit.id,lights)
+    Object.assign(panes.material,{emissive:new THREE.Color(0xffc580),emissiveIntensity:1.25})
+  }
   if (equipmentHall) {
     for (let x = -sx * 0.25; x <= sx * 0.25; x += sx * 0.25) {
       const fan = tagged(
@@ -647,7 +659,7 @@ function updateLabels() {
       ...label,
       x: (v.x * 0.5 + 0.5) * width,
       y: (-0.5 * v.y + 0.5) * height,
-      visible: (props.gateway ? Boolean(props.gateway.labels[label.id]) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
+      visible: (props.gateway ? Boolean(props.gateway.labels[label.id]) : props.showcase ? props.pins && (["coarse_screen","aerobic_tank","mbr_tank","sludge_workshop"].includes(label.id) || label.id===selectedId.value) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
       risk: props.gateway ? (props.gateway.labels[label.id]?.issue ? "attention" : "unknown") : byId.get(label.id)?.methane_risk || "normal",
     };
   });
@@ -707,6 +719,7 @@ function pick(event: PointerEvent) {
   if (!hit) return;
   const data = hit.object.userData;
   if (props.gateway) return chooseUnit(data.unitId);
+  if(props.showcase)emit("locate",data.unitId);
   if (data.objectType === "equipment")
     store.selectEquipment(data.unitId, data.objectId);
   else if (data.objectType === "sensor")
@@ -735,6 +748,7 @@ function inspectHeader(){
 function resetView() {
   if (!props.gateway) store.autoCruise=false;
   camera.position.set(12, 27, 34);
+  if(props.showcase)camera.position.set(17,21,33);
   controls.target.set(0, 0, -2);
   controls.update();
 }
@@ -766,6 +780,42 @@ function focusUnit() {
 watch(() => store.focusRequest, count => { if (!props.gateway && count) focusUnit(); });
 defineExpose({ inspectHeader, inspect, resetView, topView, birdView, focusUnit });
 
+let glow:THREE.CanvasTexture|undefined
+function lightCampus(){
+  const sheet=document.createElement('canvas')
+  sheet.width=sheet.height=128
+  const ctx=sheet.getContext('2d')!
+  const gradient=ctx.createRadialGradient(64,64,0,64,64,64)
+  for(const [radius,alpha] of [[0,1],[.09,.79],[.25,.36],[.58,.11],[1,0]])
+    gradient.addColorStop(radius,'rgba(255,255,255,'+alpha+')')
+  ctx.fillStyle=gradient
+  ctx.fillRect(0,0,128,128)
+  glow=new THREE.CanvasTexture(sheet)
+  const common={map:glow,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}
+  const lamps=new THREE.SpriteMaterial({...common,color:0xffe7b8})
+  const pools=new THREE.MeshBasicMaterial({...common,color:0xffbf79,opacity:.72})
+  const ground=new THREE.PlaneGeometry(9,5)
+  for(const sign of [-1,1])for(let x=-24;x<=24;x+=8){
+    const z=-3+sign*15.26
+    const lamp=new THREE.Sprite(lamps)
+    lamp.position.set(x,2.94,z)
+    lamp.scale.set(2.4,2.4,1)
+    scene.add(lamp)
+    const pool=new THREE.Mesh(ground,pools)
+    pool.position.set(x,-.06,z-sign*.7)
+    pool.rotation.x=-Math.PI/2
+    scene.add(pool)
+  }
+  const wash=new THREE.MeshBasicMaterial({...common,color:0x5bdace,opacity:.32})
+  for(const unit of store.config!.units){
+    const [x,,z]=unit.visual_layout.position
+    const [w,,d]=unit.visual_layout.size
+    const pool=new THREE.Mesh(new THREE.PlaneGeometry(w*2,d*1.6),wash)
+    pool.rotation.x=-Math.PI/2
+    pool.position.set(x,.016,z+d*.4)
+    scene.add(pool)
+  }
+}
 function initializeScene() {
   if (!host.value || !canvas.value || !store.config) { sceneError.value = "水厂配置尚未就绪，请返回后重试。"; return; }
   scene = new THREE.Scene();
@@ -787,9 +837,18 @@ function initializeScene() {
   controls.maxDistance = 70;
   controls.maxPolarAngle = Math.PI * 0.48;
   resetView();
-  scene.add(new THREE.HemisphereLight(0xe3f3ff, 0x465763, 1.95));
+  if(props.night){
+    lightCampus()
+    scene.background=new THREE.Color(0x10182c)
+    scene.fog=new THREE.FogExp2(0x10182c,.013)
+    scene.add(new THREE.HemisphereLight(0x91b2f5,0x414675,.69))
+    const rim=new THREE.DirectionalLight(0x9ebfff,1.15)
+    rim.position.set(4,8,-24)
+    scene.add(rim)
+  }else scene.add(new THREE.HemisphereLight(0xe3f3ff, 0x465763, 1.95));
   const sun = new THREE.DirectionalLight(0xfff2da, 2.65);
   sun.position.set(-15, 24, 12);
+  if(props.night){sun.position.set(-24,14,8);sun.intensity=.78;sun.color.setHex(0xffcf9a)}
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left:-26, right:26, top:24, bottom:-24, far:75 });
@@ -884,6 +943,7 @@ onUnmounted(() => {
   canvas.value?.removeEventListener("pointerdown", beginPick);
   canvas.value?.removeEventListener("pointerup", pick);
   reflection?.dispose();
+  glow?.dispose()
   normalMap.dispose();
   controls?.dispose();
   scene?.traverse((object) => {

@@ -9,7 +9,7 @@ test.beforeEach(async ({ request }) => {
 
 test('配置驱动的16个三维对象与独立拓扑一致', async ({ page, request }) => {
   const config = await (await request.get(`${backend}/config`)).json()
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await expect(page.getByTestId('virtual-plant-workbench')).toBeVisible()
   await expect(page.getByText('当前为示范仿真数据，不代表真实水厂运行结果').first()).toBeVisible()
   await expect(page.locator('.vp-unit-label')).toHaveCount(config.units.length)
@@ -20,7 +20,7 @@ test('配置驱动的16个三维对象与独立拓扑一致', async ({ page, req
 })
 
 test('单步推进后3D、指标、趋势使用同一后端状态', async ({ page, request }) => {
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await page.getByRole('button', { name: '单步', exact: true }).click()
   await expect(page.locator('.vp-live-status')).toContainText('00:01')
   await expect(page.locator('.vp-kpis')).toContainText('12000')
@@ -40,7 +40,7 @@ test('四场景可选择且甲烷异常同步改变颜色、详情、趋势和�
   await request.post(`${backend}/step`, { data: { steps: 20 } })
   const backendState = await (await request.get(`${backend}/state`)).json()
   const expectedMethane = backendState.units.find((unit: { unit_id:string }) => unit.unit_id === 'anaerobic_tank').methane_mg_l
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await page.getByRole('button', { name: '厌氧池', exact: true }).click()
   await expect(page.locator('.vp-detail-panel')).toContainText(`${expectedMethane.toFixed(2)} mg/L`)
   await expect(page.locator('.vp-unit-label', { hasText: '厌氧池' })).toHaveClass(/risk-critical/)
@@ -74,7 +74,7 @@ test('四场景可选择且甲烷异常同步改变颜色、详情、趋势和�
 })
 
 test('设备故障调整通过API改变设备状态、DO闭环与告警', async ({ page, request }) => {
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await page.getByRole('button', { name: '鼓风机房', exact: true }).click()
   await page.getByRole('button', { name: /主鼓风机/ }).click()
   await page.locator('.vp-equipment-editor select').first().selectOption('fault')
@@ -91,7 +91,7 @@ test('设备故障调整通过API改变设备状态、DO闭环与告警', async 
 
 test('2D与3D共享状态且路由切换不会遗留重复Canvas', async ({ page, request }) => {
   await request.post(`${backend}/step`, { data: { steps: 7 } })
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await expect(page.locator('canvas[aria-label="虚拟水厂三维场景"]')).toHaveCount(1)
   await page.getByRole('button', { name: /工艺流程仿真/ }).click()
   await expect(page.getByTestId('process-editor')).toBeVisible()
@@ -107,7 +107,7 @@ test('公式注册表不把无来源关系标为已验证', async ({ page, reque
   const formulas = await (await request.get(`${backend}/formulas`)).json()
   expect(formulas).toHaveLength(5)
   expect(formulas.every((item: { trust_status:string;full_source:string|null }) => item.trust_status !== 'verified' && item.full_source === null)).toBe(true)
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await page.getByRole('button', { name: '查看公式可信度' }).click()
   await expect(page.getByRole('dialog', { name: '公式与来源状态' })).toContainText('待核实：当前没有满足要求的完整来源')
 })
@@ -116,7 +116,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   test(`${viewport.width}×${viewport.height} 工作台无严重控制台错误和横向溢出`, async ({ page }) => {
     const errors:string[]=[];page.on('console',message=>{if(message.type()==='error')errors.push(message.text())});page.on('pageerror',error=>errors.push(error.message))
     await page.setViewportSize(viewport)
-    await page.goto('/3d')
+    await page.goto('/3d?view=studio')
     await expect(page.locator('.vp-control-panel')).toBeVisible()
     await expect(page.locator('.vp-stage')).toBeVisible()
     await expect(page.locator('.vp-detail-panel')).toBeVisible()
@@ -139,7 +139,7 @@ test('沉浸巡检切站后能返回总览并展开趋势',async({page})=>{
   page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text())})
   page.on('pageerror',e=>errors.push(e.message))
   await page.setViewportSize({width:1440,height:900})
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   await page.getByRole('button',{name:'好氧池',exact:true}).click()
   await page.getByRole('button',{name:'沉浸视图'}).click()
   await page.getByRole('button',{name:'隐藏标注'}).click()
@@ -159,4 +159,27 @@ test('沉浸巡检切站后能返回总览并展开趋势',async({page})=>{
   await expect(page.locator('.inspection-readout')).toBeHidden()
   await page.getByRole('button',{name:'展开趋势'}).click()
   await expect(page.getByTestId('state-trend')).toBeInViewport()
+})
+
+test('简洁首页支持选区、巡检、昼夜和进入专业工作台',async({page})=>{
+  await page.setViewportSize({width:1440,height:900})
+  await page.goto('/3d')
+  const home=page.locator('.campus-home')
+  await expect(home.locator('canvas.ready')).toBeVisible()
+  await expect(home.locator('.vp-unit-label:visible')).toHaveCount(4)
+  await page.screenshot({path:'../work/home-night.png'})
+  await home.getByRole('button',{name:'好氧池',exact:true}).click()
+  await expect(home.locator('.campus-pick')).toContainText('mg/L')
+  await home.getByText('近景巡检').click()
+  await expect(home.locator('.vp-unit-label:visible')).toHaveCount(0)
+  await home.getByText('返回全厂').click()
+  await home.getByText('日景').click()
+  await expect(home.locator('canvas.ready')).toBeVisible()
+  await expect(home.locator('.vp-unit-label:visible')).toHaveCount(4)
+  await page.screenshot({path:'../work/home-day.png'})
+  await home.getByText('专业工作台').click()
+  await expect(page.locator('.vp-control-panel')).toBeVisible()
+  await expect(page.locator('.vp-detail-panel')).toContainText('好氧池')
+  await page.getByText('厂区总览').click()
+  await expect(home.locator('canvas.ready')).toHaveCount(1)
 })

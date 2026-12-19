@@ -35,7 +35,7 @@ test('真实 GLB、三级状态、聊天错误处理和跨路由状态均正常'
   expect(glb.status()).toBe(200)
   expect(Number(glb.headers()['content-length'])).toBeGreaterThan(7_000_000)
 
-  await page.goto('/3d')
+  await page.goto('/3d?view=studio')
   const orbBox = await page.getByTestId('wanzi-orb').boundingBox()
   expect(orbBox).not.toBeNull()
   await page.mouse.move(orbBox!.x + orbBox!.width / 2, orbBox!.y + orbBox!.height / 2)
@@ -77,7 +77,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 76
   test(`${viewport.width}×${viewport.height} 下全局布局与助手无明显越界`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await resetAssistant(page)
-    await page.goto('/3d')
+    await page.goto('/3d?view=studio')
     await page.getByTestId('wanzi-orb').click({ force: true })
     const box = await page.getByTestId('wanzi-pet').boundingBox()
     expect(box).not.toBeNull()
