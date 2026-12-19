@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reading, isHeld } from "../components/virtual-plant/reading";
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import PlantOverview from "../components/virtual-plant/PlantOverview.vue"
 import { useRoute, useRouter } from "vue-router";
 import PointHistory from "../components/virtual-plant/PointHistory.vue";
@@ -24,6 +24,11 @@ function openTools(alarms:boolean){
   if(alarms)activeBottom.value="alarms"
   router.push("/3d?view=studio")
 }
+const BlowerCutaway=defineAsyncComponent(()=>import('../components/virtual-plant/BlowerCutaway.vue'))
+const showBlower=ref(false)
+const blowerHz=computed(()=>store.selectedUnit?.equipment.find(e=>e.id==='blower_main')?.parameter_value??'—')
+const canInspectBlower=computed(()=>store.state?.data_mode==='DEMO' && store.selectedUnitId==='blower_house')
+watch(canInspectBlower,ok=>{if(!ok)showBlower.value=false})
 const inspecting=ref(false)
 function nextStop(offset:number){
   const list=store.config?.units
@@ -276,6 +281,7 @@ onUnmounted(() => store.stopPolling());
             <button @click="nextStop(0)">近景巡检</button>
             <template v-if="inspecting">
               <button v-if="['aerobic_tank','mbr_tank'].includes(store.selectedUnitId)" @click="scene?.inspectHeader()">管路特写</button>
+              <button v-if="canInspectBlower" @click="showBlower=true">鼓风机剖视</button>
               <button aria-label="上一站" @click="nextStop(-1)">‹</button>
               <button aria-label="下一站" @click="nextStop(1)">›</button>
             </template>
@@ -283,8 +289,9 @@ onUnmounted(() => store.stopPolling());
             <button @click="immersive=!immersive">{{immersive?'退出沉浸':'沉浸视图'}}</button>
           </div>
           <div v-if="inspecting && store.selectedUnit" class="inspection-readout" aria-live="polite">
-            <b>{{store.selectedUnit.name}}</b>　{{statusName(store.selectedUnit.status)}}　·　{{isUploaded?'记录':'示范'}}水中甲烷
-            {{formatValue(store.selectedUnit.methane_mg_l,2,store.selectedUnit.metric_availability?.methane)}} {{store.selectedUnit.methane_mg_l==null?'':'mg/L'}}
+            <b>{{store.selectedUnit.name}}</b>　{{statusName(store.selectedUnit.status)}}　·　<template v-if="canInspectBlower">主鼓风机 · 示范频率 {{blowerHz}} Hz</template>
+            <template v-else>{{isUploaded?'记录':'示范'}}水中甲烷
+            {{formatValue(store.selectedUnit.methane_mg_l,2,store.selectedUnit.metric_availability?.methane)}} {{store.selectedUnit.methane_mg_l==null?'':'mg/L'}}</template>
           </div>
           <div class="vp-kpis">
             <div><small>进水流量</small><strong>{{ formatValue(store.state.total_inflow_m3_d) }}</strong><span>m³/d</span></div>
@@ -292,7 +299,8 @@ onUnmounted(() => store.stopPolling());
             <div><small>储量变化指示</small><strong>{{ formatValue(waterBalanceDelta) }}</strong><span>m³/d</span></div>
             <div><small>{{ isUploaded ? "累计记录能耗" : "累计示范能耗" }}</small><strong>{{ formatValue(store.state.total_energy_kwh, 1) }}</strong><span>kWh</span></div>
           </div>
-          <VirtualPlantScene :key="store.state.replay?.session_id || store.state.data_mode" ref="scene" :layer="layer" />
+          <BlowerCutaway v-if="showBlower && canInspectBlower" @close="showBlower=false"/>
+          <VirtualPlantScene :suspended="showBlower" :key="store.state.replay?.session_id || store.state.data_mode" ref="scene" :layer="layer" />
         </main>
         <aside class="vp-detail-panel">
           <div class="vp-panel-title"><span>对象详情</span><em>{{ statusName(store.selectedUnit?.data_quality_status) }}</em></div>
@@ -314,7 +322,8 @@ onUnmounted(() => store.stopPolling());
               <div><small>液位</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level_pct) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
               <div><small>有效容积</small><strong>{{ store.selectedConfig.effective_volume_m3 }} m³</strong></div>
               <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
-              <div><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
+              <div v-if="canInspectBlower"><small>示范频率</small><strong>{{blowerHz}} Hz</strong></div>
+              <div v-else><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
             <section v-if="isUploaded" class="vp-detail-section">
               <h4>甲烷采样记录 · 只读</h4>

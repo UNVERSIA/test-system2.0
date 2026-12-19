@@ -14,7 +14,7 @@ import {
 const store = useVirtualPlantStore();
 type Overlay = {selected:string; labels:Record<string,{reading:string;issue:boolean}>}
 const emit = defineEmits<{locate:[unitId:string]}>()
-const props = defineProps<{ gateway?:Overlay; showcase?:boolean; night?:boolean; pins?:boolean; layer?: "name" | "methane" | "ch4_concentration" }>();
+const props = defineProps<{ gateway?:Overlay; suspended?:boolean; showcase?:boolean; night?:boolean; pins?:boolean; layer?: "name" | "methane" | "ch4_concentration" }>();
 const selectedId = computed(()=>props.gateway?.selected ?? store.selectedUnitId)
 function selectedLayout(){
   return store.config?.units.find(u=>u.id===selectedId.value)?.visual_layout
@@ -37,6 +37,7 @@ const readings = computed(() => {
     }
     const sensor = points[0];
     const demo = state.data_mode === "DEMO";
+    if(demo && unit.unit_id==='blower_house')continue
     const value = demo ? (props.layer === "methane" ? unit.methane_mg_l : null) : sensor?.value;
     const suffix = demo ? "mg/L" : sensor?.unit;
     const held = !demo && sensor?.sampled_at && state.timestamp &&
@@ -872,6 +873,7 @@ function initializeScene() {
     const frameTime = performance.now();
     const dt = Math.min(0.1, (frameTime - lastFrame) / 1000);
     lastFrame = frameTime;
+    if(props.suspended)return;
     if (!props.gateway && store.animationEnabled) {
       waterTime+=dt;
       normalMap.offset.set(waterTime*.031,waterTime*.019);

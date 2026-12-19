@@ -36,8 +36,14 @@ function reset(){
     <p v-if="store.error" role="alert">{{store.error}}</p>
   </div>
   <aside v-if="selected && store.selectedUnit" class="glass campus-pick">
+    <template v-if="store.selectedUnitId==='blower_house'">
+      <div>主鼓风机 · 示范频率</div>
+      <strong>{{store.selectedUnit.equipment.find(e=>e.id==='blower_main')?.parameter_value??'—'}} <small>Hz</small></strong>
+    </template>
+    <template v-else>
     <div>{{store.selectedConfig?.area}}　/　水中甲烷</div>
     <strong>{{store.selectedUnit.methane_mg_l?.toFixed(2)??'—'}} <small>mg/L</small></strong>
+    </template>
     <button v-if="!near" @click="scene?.inspect();near=true">近景巡检　↗</button>
     <button v-else @click="reset">返回全厂</button>
     <button @click="emit('tools',false)">参数与趋势</button>
