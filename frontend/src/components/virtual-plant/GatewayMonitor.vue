@@ -17,7 +17,7 @@ type Signoff={action:"ack"|"close";author:string;created:string;note:string}
 type Incident={reviews?:Signoff[];id:number;tag:string;state:string;previous:string|null;checked:string;
   evidence:RecordValue & {timestamp:string|null;unit:string;change_limit:number|null;
   change?:{baseline:number;delta:number};samples:History[]}}
-type Snapshot={outlet?:OutletAudit;timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
+type Snapshot={mqtt?:{sequence:number;skipped:number;remaining:number};outlet?:OutletAudit;timing?:Timing;more?:boolean;events?:Incident[];change?:{status:string;delta:number;baseline:number;from:string;to:string}|null;status:string;site?:string;synthetic?:boolean;checked?:string;revision?:string;points:Point[];history:History[]}
 const archiveBatch=ref<{import_id:string;site:string;original_filename:string;revision:string;source_classification:string}>()
 const plant=useVirtualPlantStore()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
@@ -103,7 +103,7 @@ function exportIncident(){
 const visible=computed(()=>snapshot.value.points.filter(p=>(!issues.value||needsReview(p)) &&
   [p.area,p.tag,p.name].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase())))
 const labels:Record<string,string>={review:"甲烷变化",good:'有效',missing:'空值',absent:'本批缺报',stale:'过期',unit:'单位不符',quality:'质量异常',invalid:'数值异常',
-  starting:'正在读取网关状态',unauthorized:"当前账号配置未授权此网关厂站，请核对部署配置。",disabled:'未配置只读网关。请由部署人员设置 WATER_GATEWAY_DIR 并重启服务。',register:'测点台账不可用，请核对工艺单元、单位和位号。',offline:'无法读取快照或采集心跳超时。',format:'快照格式错误、位号重复、未登记或时间异常。',conflict:'时间回退或同一时刻读数冲突，本批未接收。',storage:'本机监测缓存不可用。',failed:'监测服务连接失败。'}
+  catchup:'正在补读历史快照，暂不显示实时读数。',starting:'正在读取网关状态',unauthorized:"当前账号配置未授权此网关厂站，请核对部署配置。",disabled:'未配置只读网关。请由部署人员设置 WATER_GATEWAY_DIR 并重启服务。',register:'测点台账不可用，请核对工艺单元、单位和位号。',offline:'无法读取快照或采集心跳超时。',format:'快照格式错误、位号重复、未登记或时间异常。',conflict:'时间回退或同一时刻读数冲突，本批未接收。',storage:'本机监测缓存不可用。',failed:'监测服务连接失败。'}
 let timer:number|undefined, request:AbortController|undefined
 function stop(){window.clearTimeout(timer);request?.abort()}
 onUnmounted(stop)
@@ -169,6 +169,11 @@ const series=computed(()=>{
       <b v-if="snapshot.status==='connected'">{{snapshot.synthetic?'合成联调数据':'网关记录 · 来源待现场核实'}}</b>
       <button @click="refresh">立即刷新</button><button @click="dialog?.close()">关闭监测</button>
     </header>
+    <p v-if="snapshot.mqtt" role="status" class="mqtt-progress">
+      MQTT · 已读至第 {{snapshot.mqtt.sequence}} 批
+      <span v-if="snapshot.mqtt.remaining"> · 待补读 {{snapshot.mqtt.remaining}} 批</span>
+      <strong v-if="snapshot.mqtt.skipped"> · 本地缓存累计漏读 {{snapshot.mqtt.skipped}} 批，请核查历史缺口</strong>
+    </p>
     <section v-if="snapshot.status!=='connected'" role="status">
       <h3>{{labels[snapshot.status]||'网关不可用'}}</h3>
       <p>每 5 秒重试，异常期间不显示上次读数。示范仿真和历史回放保持独立。</p>
@@ -422,4 +427,6 @@ const series=computed(()=>{
  .gateway header button{font-size:12px;padding:9px}
  .gateway .arrivals table{min-width:420px}
 }
+.gateway .mqtt-progress{margin:8px 16px;font-size:13px;line-height:1.6}
+.gateway .mqtt-progress strong{color:#ac490b}
 </style>

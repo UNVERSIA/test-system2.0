@@ -192,3 +192,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 2026-12-26 · MQTT 接入
 
 独立订阅器见 MQTT.md。开发环境安装 paho-mqtt==2.1.0，运行 python -m pytest backend/tests/test_mqtt_bridge.py -q，另用 python backend/research/check_mqtt.py work/W10 对已安装客户端做本机 TLS 测试，须有 OpenSSL。此版定位为低频最新快照，轮询间可能丢帧。未验证厂站 ACL、双向认证、生产流量或 OPC UA。接下来优先验证连续采样覆盖率和断流期间的追溯。
+
+## MQTT 连续采样与断流补读
+
+替代上一条的最新快照模式，升级与容量见 MQTT.md。mqtt_log.py 负责顺序缓存，monitor.py 在监测库持久化读取位置，shadow.py 在后续仍有积压时延后缺测判定。复测 test_mqtt_bridge.py、test_monitor.py、test_gateway_outlet.py、test_shadow.py、test_shadow_period.py。下一步用授权测试代理核对消息频率、连续覆盖与实际断流损失，无现场验证前不得宣称无损。

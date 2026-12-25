@@ -52,7 +52,7 @@ def retain_unissued(db, key, enabled, points, snapshot, now):
                             json.dumps(result["sources"],allow_nan=False)))
 
 
-def settle(db, key, reg, now, snapshot):
+def settle(db, key, reg, now, snapshot, *, defer_missing=False):
     """Resolve only previously committed forecasts during a later successful poll."""
     enabled = {o.tags[0]:o for o in reg.outlets if o.shadow_cadence_s}
     if not enabled:
@@ -71,7 +71,7 @@ def settle(db, key, reg, now, snapshot):
         outlet = enabled[group]
         frame = read_frame(db,key,target,outlet)
         deadline = datetime.fromisoformat(target)+timedelta(seconds=min(points[t].max_age_s for t in outlet.tags))
-        if len(frame)<4 and now<=deadline:
+        if len(frame)<4 and (defer_missing or now<=deadline):
             continue
         result = evaluate_frame(outlet, points, frame)
         if any(r["first_seen"] and r["first_seen"]<=issued for r in frame.values()):

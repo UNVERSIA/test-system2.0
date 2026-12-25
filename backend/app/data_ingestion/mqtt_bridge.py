@@ -12,6 +12,7 @@ import sqlite3
 import ssl
 from tempfile import NamedTemporaryFile
 
+from . import mqtt_log
 from .monitor import Register, parse_snapshot, read_file, validate_outlets
 
 LOG = logging.getLogger("snapshot")
@@ -31,6 +32,7 @@ def initialize(folder, raw, topic, host, port):
     if not topic.strip() or any(c in topic for c in ("+", "#", "\0")):
         raise ValueError("One exact topic required")
     folder.mkdir()
+    mqtt_log.init(folder, hashlib.sha256(raw).hexdigest())
     (folder/"register.json").write_bytes(raw)
     (folder/"mqtt.json").write_text(json.dumps(dict(topic=topic,host=host,port=port,
         digest=hashlib.sha256(raw).hexdigest())), "utf8")
@@ -44,7 +46,9 @@ class Bridge:
         self.last = folder/"last.csv"
         self.reg, self.points = register(self.check_register())
         self.offline()
-        self.previous = read_file(self.last) if self.last.exists() else None
+        if not (folder/mqtt_log.NAME).exists():
+            mqtt_log.init(folder,self.config["digest"])
+        self.previous = mqtt_log.last(folder) or (read_file(self.last) if self.last.exists() else None)
         self.stamp = self.decode(self.previous, datetime.max.replace(tzinfo=timezone.utc)) if self.previous else None
 
     def check_register(self):
@@ -85,6 +89,7 @@ class Bridge:
         if (now-stamp).total_seconds() > max(p.max_age_s for p in self.points.values()):
             self.offline()
             return "expired"
+        mqtt_log.append(self.folder,self.config["digest"],stamp,content)
         with NamedTemporaryFile(dir=self.folder,delete=False) as f:
             tmp = Path(f.name)
             f.write(content)

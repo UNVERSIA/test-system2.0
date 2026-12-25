@@ -146,3 +146,56 @@ def test_plaintext_guard(tmp_path):
     initialize(folder,json.dumps(raw).encode(),TOPIC,"127.0.0.1",8883)
     with pytest.raises(ValueError):
         subscriber(Bridge(folder),None)
+
+
+def test_burst_and_restart(tmp_path):
+    folder = tmp_path/"bridge"
+    initialize(folder,REG,TOPIC,"127.0.0.1",8883)
+    bridge = Bridge(folder)
+    now = datetime.now(timezone.utc)
+    for i in (3,2,1):
+        data = frame(now-timedelta(seconds=i))
+        if i==2:
+            data = data.replace(b"GOOD", b"BAD", 1)
+        assert bridge.accept(TOPIC,False,data,now)=="accepted"
+    bridge.offline()
+    gw = create(folder)
+    gw.poll(now)
+    assert gw.view(now=now)["status"]=="offline"
+    assert bridge.accept(TOPIC,False,frame(now),now)=="accepted"
+    gw = create(folder)
+    gw.poll(now)
+    gw.poll(now)
+    result = gw.view("GAS-01",now)
+    assert result["mqtt"]==dict(sequence=4,skipped=0,remaining=0)
+    assert len(result["history"])==4
+    assert len(result["events"])==2
+    assert result["events"][0]["state"]=="good"
+    assert all(row["first_seen"]==now.isoformat() for row in result["history"])
+
+
+def test_eviction_and_atomic_cursor(tmp_path,monkeypatch):
+    from app.data_ingestion import mqtt_log, monitor
+    folder = tmp_path/"bridge"
+    initialize(folder,REG,TOPIC,"127.0.0.1",8883)
+    bridge = Bridge(folder)
+    monkeypatch.setattr(mqtt_log,"LIMIT",3)
+    monkeypatch.setattr(mqtt_log,"PAGE",2)
+    now = datetime.now(timezone.utc)
+    for i in (4,3,2,1,0):
+        assert bridge.accept(TOPIC,False,frame(now-timedelta(seconds=i)),now)=="accepted"
+    gw = create(folder)
+    def reject(*args):
+        raise ValueError
+    with monkeypatch.context() as m:
+        m.setattr(monitor,"record_transitions",reject)
+        gw.poll(now)
+        assert gw.view(now=now)["status"]=="conflict"
+    gw.poll(now)
+    result = gw.view(now=now)
+    assert result["status"]=="catchup"
+    assert result["mqtt"]==dict(sequence=4,skipped=2,remaining=1)
+    gw.poll(now)
+    result = gw.view("GAS-01",now)
+    assert result["mqtt"]==dict(sequence=5,skipped=2,remaining=0)
+    assert len(result["history"])==3

@@ -18,7 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..storage import DATA
-from . import shadow
+from . import shadow, mqtt_log
 from .gateway_outlet import Outlet, validate_outlets, audit
 from .units import RULES, convert_value
 
@@ -208,12 +208,16 @@ class Collector:
         self.stop = threading.Event()
         self.shadow_ready = threading.Event()
         self.shadow_failed = False
+        self.mqtt = None
+        self.backlog = False
 
     def poll(self, now=None):
+        self.backlog = False
         fixed_time = now
         now = now or datetime.now(timezone.utc)
         try:
-            reg = Register.model_validate_json(read_file(self.folder / "register.json").decode("utf-8-sig"))
+            raw = read_file(self.folder / "register.json")
+            reg = Register.model_validate_json(raw.decode("utf-8-sig"))
             if (not self.site and not reg.synthetic) or (self.site and self.site != reg.site):
                 return self.fail("unauthorized", now)
             points = {p.tag: p for p in reg.points}
@@ -228,9 +232,11 @@ class Collector:
         except (ValueError, OSError, OverflowError):
             return self.fail("register", now)
         try:
-            content = read_file(self.folder / "latest.csv")
-            now = fixed_time or datetime.now(timezone.utc)
-            rows = parse_snapshot(content, points, now)
+            buffered = (self.folder / "mqtt.json").is_file()
+            if not buffered:
+                content = read_file(self.folder / "latest.csv")
+                now = fixed_time or datetime.now(timezone.utc)
+                file_rows = parse_snapshot(content, points, now)
         except OSError:
             return self.fail("offline", now)
         except (ValueError, csv.Error, OverflowError):
@@ -245,27 +251,52 @@ class Collector:
                 if "first_seen" not in {r[1] for r in db.execute("PRAGMA table_info(readings)")}:
                     db.execute("ALTER TABLE readings ADD COLUMN first_seen TEXT")
                 bound = {t for outlet in reg.outlets for t in outlet.tags}
-                for tag, row in rows.items():
-                    args = (key, tag)
-                    latest = db.execute("""SELECT stamp,value,unit,quality,reason FROM readings
-                        WHERE revision=? AND tag=? ORDER BY stamp DESC LIMIT 1""", args).fetchone()
-                    if latest == row:
-                        continue
-                    if latest and row[0] <= latest[0]:
-                        raise ValueError("rollback or conflicting value")
-                    db.execute("""INSERT INTO readings
-                        (revision,tag,stamp,value,unit,quality,reason,first_seen)
-                        VALUES(?,?,?,?,?,?,?,?)""", (*args, *row, now.isoformat()))
-                    db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
-                        (SELECT stamp FROM readings WHERE revision=? AND tag=?
-                         ORDER BY stamp DESC LIMIT 1 OFFSET ?)""", args + args + (2015 if tag in bound else 119,))
-                shadow.settle(db,key,reg,now,rows)
-                changes, events = record_transitions(db, key, points, rows, now)
+                info = None
+                online = True
+                if buffered:
+                    payloads, info, latest = mqtt_log.page(db, self.folder, hashlib.sha256(raw).hexdigest())
+                    try:
+                        current = read_file(self.folder / "latest.csv")
+                    except OSError:
+                        current = None
+                    online = bool(current and current == latest and not info["remaining"])
+                    if not payloads and online:
+                        payloads = [current]
+                    now = fixed_time or datetime.now(timezone.utc)
+                else:
+                    payloads = [content]
+                for index, payload in enumerate(payloads):
+                    rows = parse_snapshot(payload, points, now) if buffered else file_rows
+                    for tag, row in rows.items():
+                        args = (key, tag)
+                        latest = db.execute("""SELECT stamp,value,unit,quality,reason FROM readings
+                            WHERE revision=? AND tag=? ORDER BY stamp DESC LIMIT 1""", args).fetchone()
+                        if latest == row:
+                            continue
+                        if latest and row[0] <= latest[0]:
+                            raise ValueError("rollback or conflicting value")
+                        db.execute("""INSERT INTO readings
+                            (revision,tag,stamp,value,unit,quality,reason,first_seen)
+                            VALUES(?,?,?,?,?,?,?,?)""", (*args, *row, now.isoformat()))
+                        db.execute("""DELETE FROM readings WHERE revision=? AND tag=? AND stamp <
+                            (SELECT stamp FROM readings WHERE revision=? AND tag=?
+                             ORDER BY stamp DESC LIMIT 1 OFFSET ?)""", args + args + (2015 if tag in bound else 119,))
+                    more = index+1 < len(payloads) or bool(info and info["remaining"])
+                    shadow.settle(db,key,reg,now,rows,defer_missing=more)
+                    changes, events = record_transitions(db, key, points, rows, now)
+        except (csv.Error, OverflowError):
+            return self.fail("format", now)
         except ValueError:
             return self.fail("conflict", now)
         except (OSError, sqlite3.Error):
             return self.fail("storage", now)
         with self.lock:
+            self.mqtt = info
+            self.backlog = bool(info and info["remaining"])
+            if not online:
+                self.checked = now
+                self.error = "catchup" if self.backlog else "offline"
+                return
             self.register, self.key, self.rows = reg, key, rows
             self.changes, self.events = changes, events
             self.checked, self.error = now, None
@@ -274,6 +305,7 @@ class Collector:
 
     def fail(self, code, now):
         with self.lock:
+            self.mqtt = None
             self.error, self.checked = code, now
 
     def review(self, entry, author):
@@ -301,6 +333,8 @@ class Collector:
         now = now or datetime.now(timezone.utc)
         with self.lock:
             result = dict(checked=self.checked, server_time=now, points=[], history=[])
+            if self.mqtt and self.error in (None, "catchup", "offline"):
+                result["mqtt"] = self.mqtt
             if self.error:
                 return dict(result, status=self.error)
             if not 0 <= (now-self.checked).total_seconds() <= 15:
@@ -375,7 +409,7 @@ class Collector:
     def run(self):
         while not self.stop.is_set():
             self.poll()
-            self.stop.wait(5)
+            self.stop.wait(0.05 if self.backlog else 5)
 
 
 def configured(units, site=None):
