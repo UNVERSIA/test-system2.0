@@ -844,6 +844,24 @@
   overflow: auto;
   padding: 9px 15px;
 }
+.vp-event-filter {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.vp-event-filter button {
+  border: 1px solid #aad0ca;
+  border-radius: 16px;
+  padding: 5px 12px;
+  color: #325852;
+  background: #f3faf8;
+}
+.vp-event-filter button[aria-pressed="true"] {
+  color: white;
+  background: #126b61;
+  border-color: #126b61;
+}
+.vp-alarm-log article.info { border-left-color: #368f86; }
 .vp-alarm-log article {
   display: grid;
   grid-template-columns: 85px 1fr;

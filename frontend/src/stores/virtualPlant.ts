@@ -75,6 +75,7 @@ export interface EquipmentState {
   name: string;
   type: string;
   status: EquipmentStatus;
+  status_sampled_at?: string | null;
   mode: "auto" | "manual";
   parameter_value: number | null;
   parameter_unit: string;

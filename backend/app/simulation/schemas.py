@@ -132,6 +132,7 @@ class EquipmentState(BaseModel):
     name: str
     type: str
     status: EquipmentStatus
+    status_sampled_at: datetime | None = None
     mode: EquipmentMode
     parameter_value: float | None
     parameter_unit: str

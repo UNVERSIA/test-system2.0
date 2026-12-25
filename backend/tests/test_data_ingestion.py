@@ -454,3 +454,48 @@ def test_asynchronous_history_keeps_raw_quality_without_forward_fill(client):
     engine = ReplayEngine(virtual_plant.demo.config, "0" * 32, samples, report)
     engine.seek(index=3)
     assert all(p.do_mg_l is None and p.do_quality_code is None for p in engine.history("coarse_screen", 120))
+
+
+def test_equipment_episodes_survive_held_frames_conflicts_and_rewind(client):
+    from types import SimpleNamespace
+    from app.simulation.replay import ReplayEngine
+
+    def status(minute, value, quality="GOOD", tag="A", unit="blower_house", device=None):
+        return _record(minute, "equipment_status", 0).model_copy(update={
+            "unit_id": unit, "value": None, "status_value": value, "quality_code": quality,
+            "source_tag": tag, "equipment_id": device,
+        })
+
+    samples = [
+        status(0, "fault"), _record(1, "temperature", 23), status(2, "fault"),
+        status(3, "on", "BAD"), status(4, "on"), status(4, "off", tag="B"),
+        status(5, "fault"), status(6, "maintenance"), status(7, "off"),
+        status(8, "fault"), status(9, "on"),
+        status(10, "fault", unit="mbr_tank"),
+        status(11, "fault", unit="mbr_tank", device="mbr_backwash_1"),
+    ]
+    engine = ReplayEngine(virtual_plant.demo.config, "0" * 32, samples,
+                          SimpleNamespace(grade="B", replay_anomaly_timestamps=[]))
+
+    def blower(state):
+        return next(u for u in state.units if u.unit_id == "blower_house").equipment[0]
+
+    held = engine.seek(index=1)
+    assert blower(held).status_sampled_at == samples[0].timestamp
+    for i in range(2, 6):
+        state = engine.seek(index=i)
+        assert [a.timestamp for a in state.alarms if a.id == "equipment:blower_main"] == [samples[0].timestamp]
+        assert sum(a.id == "equipment:blower_main" for a in state.events) == 1
+        if i in (3, 4):
+            assert blower(state).status == "unknown"
+    assert any(a.id == "conflict:blower_main" for a in state.events)
+    assert engine.seek(index=6).alarms[0].severity == "warning"
+    assert not engine.seek(index=7).alarms
+    assert engine.seek(index=8).alarms[0].timestamp == samples[9].timestamp
+    state = engine.seek(index=10)
+    assert not state.alarms and state.events[-1].id.startswith("unbound:")
+    assert [a.simulation_minute for a in state.events if a.id.startswith("equipment")] == [0, 6, 7, 8, 9]
+    final = engine.seek(index=11)
+    assert [a.id for a in final.alarms] == ["equipment:mbr_backwash_1"]
+    assert len(engine.seek(index=0).events) == 1
+    assert engine.seek(index=11).events == final.events

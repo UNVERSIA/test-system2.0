@@ -95,7 +95,13 @@ const simulationClock = computed(() => {
 });
 const actualClock = computed(() => store.state?.timestamp ? new Date(store.state.timestamp).toLocaleString("zh-CN", { hour12: false }) : "");
 const alarmCount = computed(() => store.state?.alarms.length || 0);
-const eventLog = computed(() => isUploaded.value ? (store.state?.events || []) : (store.state?.alarms || []));
+const activeOnly = ref(false);
+watch(() => store.state?.replay?.session_id, () => { activeOnly.value = false; });
+const eventLog = computed(() => isUploaded.value && !activeOnly.value
+  ? [...(store.state?.events || [])].reverse() : (store.state?.alarms || []));
+const statusText: Record<EquipmentStatus, string> = {
+  on: "运行", off: "停机", fault: "故障", maintenance: "维护", unknown: "待核",
+};
 const waterBalanceDelta = computed(() => {
   const input = store.state?.total_inflow_m3_d;
   const output = store.state?.total_outflow_m3_d;
@@ -405,7 +411,11 @@ onUnmounted(() => store.stopPolling());
               <div v-if="!store.selectedUnit.equipment.length" class="vp-empty">该单元未配置设备</div>
               <button v-for="equipment in store.selectedUnit.equipment" :key="equipment.id" class="vp-equipment-row" :class="[{ selected: store.selectedEquipmentId === equipment.id }, `status-${equipment.status}`]" @click="store.selectEquipment(store.selectedUnit!.unit_id, equipment.id)">
                 <span><i />{{ equipment.name }}</span>
-                <b>{{ equipment.status }} · {{ equipment.parameter_value ?? "无记录" }}{{ equipment.parameter_value === null ? "" : equipment.parameter_unit }}</b>
+                <b v-if="isUploaded" :title="equipment.status_sampled_at ? new Date(equipment.status_sampled_at).toLocaleString('zh-CN') : '无状态记录'">
+                  {{ isHeld(equipment.status_sampled_at,store.state.timestamp) ? '沿用 · ' : '' }}{{ equipment.status_sampled_at ? statusText[equipment.status] : '无状态记录' }}
+                  <template v-if="equipment.parameter_value != null"> · {{ equipment.parameter_value }}{{ equipment.parameter_unit }}</template>
+                </b>
+                <b v-else>{{ equipment.status }} · {{ equipment.parameter_value ?? "无记录" }}{{ equipment.parameter_value === null ? "" : equipment.parameter_unit }}</b>
               </button>
               <div v-if="!isUploaded && store.selectedEquipment && store.selectedEquipmentConfig" class="vp-equipment-editor">
                 <div class="editor-row">
@@ -436,7 +446,11 @@ onUnmounted(() => store.stopPolling());
         <UnitTrendChart v-else-if="activeBottom === 'trend'" />
         <ProcessTopology v-else-if="activeBottom === 'topology'" />
         <div v-else class="vp-alarm-log">
-          <div v-if="!eventLog.length" class="vp-empty good">当前无活动告警或事件</div>
+          <div v-if="isUploaded" class="vp-event-filter" role="group" aria-label="回放事件筛选">
+            <button :aria-pressed="!activeOnly" @click="activeOnly=false">最近事件 · {{ store.state.events.length }}</button>
+            <button :aria-pressed="activeOnly" @click="activeOnly=true">当前告警 · {{ alarmCount }}</button>
+          </div>
+          <div v-if="!eventLog.length" class="vp-empty good">{{ activeOnly ? "当前无活动告警" : "暂无告警或事件" }}</div>
           <article v-for="(alarm, i) in eventLog" :key="alarm.id + i" :class="alarm.severity">
             <time>{{ alarm.timestamp ? new Date(alarm.timestamp).toLocaleString("zh-CN", { hour12: false }) : `T+${alarm.simulation_minute} min` }}</time>
             <strong>{{ alarm.message }}</strong>

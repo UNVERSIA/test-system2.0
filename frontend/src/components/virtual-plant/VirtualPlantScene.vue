@@ -624,15 +624,18 @@ function updateVisualState() {
       }
     }
   });
+  const running = (item: {status: string; status_sampled_at?: string | null}) =>
+    item.status === "on" && (state.data_mode === "DEMO" || (!!state.timestamp && !!item.status_sampled_at
+      && Date.parse(item.status_sampled_at) === Date.parse(state.timestamp)));
   state.units
     .flatMap((unit) => unit.equipment)
     .forEach((item) => {
       const mesh = equipmentMeshes.get(item.id);
       if (mesh) {
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        mesh.userData.operating = item.status === "on";
+        mesh.userData.operating = running(item);
         mat.color.set(
-          item.status === "on"
+          running(item)
             ? 0x56d0a8
             : item.status === "fault"
               ? 0xef5061
@@ -645,7 +648,7 @@ function updateVisualState() {
   const blower = state.units
     .flatMap((unit) => unit.equipment)
     .find((item) => item.id === "blower_main");
-  if (bubblePoints) bubblePoints.visible = blower?.status === "on";
+  if (bubblePoints) bubblePoints.visible = !!blower && running(blower);
   pipeObjects.forEach(item => {
     const source = state.units.find(unit => unit.unit_id === item.userData.source);
     const observedFlow = source?.outflow_m3_d;

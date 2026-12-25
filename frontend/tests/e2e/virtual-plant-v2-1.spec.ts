@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test'
 import path from 'node:path'
 
 const backend = '/api/virtual-plant'
@@ -154,11 +154,7 @@ test('脱敏样例完成十步接入、质量审计、统一回放、缺失显�
   expect(errors).toEqual([])
 })
 
-test('同出口同步干气试算与跨时刻失效', async ({ page, request }) => {
-  const upload = await request.post(ingestion + '/upload', { multipart: {
-    file: { name: 'deidentified_gas_outlet_demo.csv', mimeType: 'text/csv',
-      buffer: Buffer.from(await (await import('node:fs/promises')).readFile(path.resolve('../data/demo/deidentified_gas_outlet_demo.csv'))) }
-  } })
+async function startUploadedReplay(request: APIRequestContext, upload: APIResponse) {
   expect(upload.ok()).toBeTruthy()
   importId = (await upload.json()).import_id
   async function post(action: string, extra = {}) {
@@ -171,6 +167,14 @@ test('同出口同步干气试算与跨时刻失效', async ({ page, request }) 
   await post('audit')
   await post('standardize')
   await post('replay/sessions')
+}
+
+test('同出口同步干气试算与跨时刻失效', async ({ page, request }) => {
+  const upload = await request.post(ingestion + '/upload', { multipart: {
+    file: { name: 'deidentified_gas_outlet_demo.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(await (await import('node:fs/promises')).readFile(path.resolve('../data/demo/deidentified_gas_outlet_demo.csv'))) }
+  } })
+  await startUploadedReplay(request, upload)
   await page.goto('/3d')
   await page.locator('.vp-unit-label').filter({ hasText: '除臭' }).first().click()
   await page.getByLabel('三维测点图层').selectOption('ch4_concentration')
@@ -439,4 +443,36 @@ test('约束比较与排除依据',async({page})=>{
   await expect(study.locator('.summary')).toHaveCount(0)
   await study.getByRole('button',{name:'重新比较'}).click()
   await expect(study.locator('.summary')).toContainText('暂停排序')
+})
+
+test('设备异常按状态变化记录，沿用不重报，停机后可查历史', async ({ page, request }) => {
+  const csv = [
+    '时间,工艺单元,测点,指标,数值,质量码',
+    '2025-01-01 08:00:00,鼓风机房,F1,风机状态,fault,GOOD',
+    '2025-01-01 08:01:00,鼓风机房,F1,风机状态,fault,GOOD',
+    '2025-01-01 08:02:00,鼓风机房,F1,风机状态,off,GOOD',
+    '2025-01-01 08:03:00,鼓风机房,F1,风机状态,fault,GOOD',
+  ].join('\n')
+  const upload = await request.post(ingestion + '/upload', { multipart: {
+    file: { name: 'equipment-demo.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) }
+  } })
+  await startUploadedReplay(request, upload)
+  await page.goto('/3d')
+  await expect(page.getByTestId('current-data-mode')).toHaveText('UPLOADED')
+  await page.getByRole('button', { name: /告警与事件/ }).click()
+  const log = page.locator('.vp-alarm-log')
+  const next = page.getByRole('button', { name: '单步', exact: true })
+  await expect(log.locator('article')).toHaveCount(1)
+  await next.click()
+  await expect(page.getByTestId('replay-timeline')).toHaveValue('1')
+  await expect(log.locator('article')).toHaveCount(1)
+  await next.click()
+  await expect(log.locator('article').first()).toContainText('转为停机')
+  await log.getByRole('button', {name:/当前告警/}).click()
+  await expect(log).toContainText('当前无活动告警')
+  await next.click()
+  await expect(log.locator('article')).toHaveCount(1)
+  await log.getByRole('button', {name:/最近事件/}).click()
+  await expect(log.locator('article')).toHaveCount(3)
+  await expect(log.locator('article').first()).toContainText('故障')
 })

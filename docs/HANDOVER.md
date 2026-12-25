@@ -222,3 +222,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 错时采样回归
 
 见 TWIN_ROUTE.md。先看 test_asynchronous_history_keeps_raw_quality_without_forward_fill，再看 virtual-plant-v2-1.spec.ts 的 08:04 BAD 帧和 08:05 断线后首点。ReplayEngine._record_history 保留质量码，_current_flow 读取当前帧，单元快照仍可沿用。回放前端检查 sampleNote、UnitTrendChart 与 VirtualPlantScene。下一步核查设备状态沿用期间事件列表是否重复累加，以及整批停采期间的连线策略。
+
+## 设备事件与动画
+
+ReplayEngine._equipment_changes 按整帧归并，_open_equipment 以单元和设备编号保存未解除异常。倒退重放必须清空并从所选窗口起点重建。状态时间见 EquipmentState.status_sampled_at。详见 TWIN_ROUTE.md。检查 test_equipment_episodes_survive_held_frames_conflicts_and_rewind 和 virtual-plant-v2-1.spec.ts 设备用例。离线回放与网关签收流程独立。下一步复核跨整批停采的趋势展示、设备功率与频率的质量标记及预测数据时间一致性。

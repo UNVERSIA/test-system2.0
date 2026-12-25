@@ -131,18 +131,6 @@ class ReplayEngine:
         elif item.standard_tag == "ch4_concentration":
             unit.methane_concentration = item.value
             unit.methane_unit = item.unit
-        if item.standard_tag in {"blower_status", "pump_status", "equipment_status"}:
-            target_type = "blower" if item.standard_tag == "blower_status" else "pump"
-            candidates = [equipment for equipment in unit.equipment if equipment.type == target_type or item.standard_tag == "equipment_status"]
-            for equipment in candidates:
-                if item.equipment_id and equipment.id != item.equipment_id:
-                    continue
-                try:
-                    equipment.status = EquipmentStatus(item.status_value or "unknown")
-                except ValueError:
-                    equipment.status = EquipmentStatus.UNKNOWN
-            if item.status_value in {"on", "off"}:
-                unit.status = "running" if item.status_value == "on" else "stopped"
         parameter_tags = {"blower_frequency": "blower", "pump_frequency": "pump"}
         if item.standard_tag in parameter_tags:
             for equipment in unit.equipment:
@@ -153,6 +141,73 @@ class ReplayEngine:
             for equipment in unit.equipment:
                 if equipment.type == target_type and (not item.equipment_id or equipment.id == item.equipment_id):
                     equipment.power_kw = item.value
+
+    def _equipment_changes(self, timestamp: datetime) -> list[AlarmState]:
+        """Resolve a whole frame before emitting transitions. Keep unresolved faults open."""
+        changes = []
+        grouped = defaultdict(list)
+        types = {"blower_status": "blower", "pump_status": "pump", "equipment_status": None}
+        for row in self._by_timestamp[timestamp]:
+            if row.standard_tag not in types:
+                continue
+            target = types[row.standard_tag]
+            candidates = [e for e in self.units[row.unit_id].equipment
+                          if (not target or e.type == target)
+                          and (not row.equipment_id or e.id == row.equipment_id)]
+            if len(candidates) != 1:
+                changes.append(AlarmState(
+                    id=f"unbound:{self._sensor_ids[row.point_key]}", severity="warning",
+                    unit_id=row.unit_id, timestamp=timestamp, simulation_minute=self.simulation_minute,
+                    message=f"第 {row.source_row} 行设备状态无法唯一定位",
+                    recoverable_action="核对设备编号、工艺单元和仪表类型，原值保留在测点历史",
+                ))
+                continue
+            grouped[row.unit_id, candidates[0].id].append(row)
+
+        for key, rows in grouped.items():
+            unit_id, equipment_id = key
+            unit = self.units[unit_id]
+            device = next(e for e in unit.equipment if e.id == equipment_id)
+            device.status_sampled_at = timestamp
+            values = {r.status_value for r in rows}
+            usable = len(values) == 1 and all(r.quality_code.strip().upper() == "GOOD" for r in rows)
+            try:
+                status = EquipmentStatus(rows[0].status_value) if usable else EquipmentStatus.UNKNOWN
+            except ValueError:
+                status = EquipmentStatus.UNKNOWN
+            device.status = status
+            if len(unit.equipment) == 1:
+                unit.status = {EquipmentStatus.ON: "running", EquipmentStatus.OFF: "stopped"}.get(status, "unknown")
+            previous = self._open_equipment.get(key)
+            if status == EquipmentStatus.UNKNOWN:
+                if len(values) > 1:
+                    changes.append(AlarmState(
+                        id=f"conflict:{equipment_id}", severity="warning", unit_id=unit_id,
+                        timestamp=timestamp, simulation_minute=self.simulation_minute,
+                        message=f"{device.name}同一时刻状态冲突", recoverable_action="逐位号核对，不能据此解除异常",
+                    ))
+                continue
+            if previous and previous[0] == status:
+                continue
+            if status in {EquipmentStatus.FAULT, EquipmentStatus.MAINTENANCE}:
+                fault = status == EquipmentStatus.FAULT
+                event = AlarmState(
+                    id=f"equipment:{equipment_id}", severity="critical" if fault else "warning",
+                    unit_id=unit_id, timestamp=timestamp, simulation_minute=self.simulation_minute,
+                    message=device.name + (" · 故障" if fault else " · 维护"),
+                    recoverable_action="核查原始 SCADA 与现场设备",
+                )
+                self._open_equipment[key] = (status, event)
+                changes.append(event)
+            elif previous:
+                del self._open_equipment[key]
+                changes.append(AlarmState(
+                    id=f"equipment-end:{equipment_id}", severity="info", unit_id=unit_id,
+                    timestamp=timestamp, simulation_minute=self.simulation_minute,
+                    message=device.name + (" · 转为运行" if status == EquipmentStatus.ON else " · 转为停机"),
+                    recoverable_action="仅记录上传状态变化，维修结果需现场确认",
+                ))
+        return changes
 
     def _refresh_sensors_and_alarms(self, timestamp: datetime) -> None:
         alarms: list[AlarmState] = []
@@ -195,12 +250,12 @@ class ReplayEngine:
             if unit.methane_risk in {"high", "critical"}:
                 unit.alarms.append("甲烷浓度异常")
                 alarms.append(AlarmState(id=f"methane:{unit.unit_id}", severity="critical" if unit.methane_risk == "critical" else "warning", unit_id=unit.unit_id, message=f"{unit.name}甲烷上传记录为{unit.methane_mg_l:.2f} mg/L", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="现场核查；风险阈值仍为awaiting_source，不用于合规判断"))
-            for equipment in unit.equipment:
-                if equipment.status in {EquipmentStatus.FAULT, EquipmentStatus.MAINTENANCE}:
-                    unit.alarms.append(f"{equipment.name}{equipment.status.value}")
-                    alarms.append(AlarmState(id=f"equipment:{equipment.id}", severity="critical", unit_id=unit.unit_id, message=f"{equipment.name}上传状态：{equipment.status.value}", simulation_minute=self.simulation_minute, timestamp=timestamp, recoverable_action="核查原始SCADA与现场设备"))
+        changes = self._equipment_changes(timestamp)
+        self.events.extend(copy.deepcopy(alarms + changes))
+        for (unit_id, _), (_, event) in self._open_equipment.items():
+            self.units[unit_id].alarms.append(event.message)
+            alarms.append(event)
         self.alarms = alarms
-        self.events.extend(copy.deepcopy(alarms))
         self.events = self.events[-500:]
 
     def _record_history(self, timestamp: datetime) -> None:
@@ -234,6 +289,7 @@ class ReplayEngine:
         self.units = self._blank_units()
         self.alarms = []
         self.events = []
+        self._open_equipment: dict[tuple[str, str], tuple[EquipmentStatus, AlarmState]] = {}
         self._latest = {}
         self.history_by_unit = {unit.id: deque(maxlen=1000) for unit in self.config.units}
         self._advance_frames(0, target)
