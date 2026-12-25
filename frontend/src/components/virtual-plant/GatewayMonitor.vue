@@ -235,6 +235,10 @@ const series=computed(()=>{
             <p v-else>无法读取厂区布局，可切回全部测点查看读数。</p>
           </div>
           <p>橙色表示需核查。无标签的构筑物仅用于定位，不显示模拟液位、流向或设备运行状态。</p>
+          <div class="group" v-if="active?.unit_id==='odor_system' && plant.config">
+            <button @click="scene?.inspectGas()">集气设备近景</button>
+            <button @click="scene?.inspectGas(true)">采样口特写</button>
+          </div>
           <div class="group">
             <button v-for="p in group" :key="p.tag" :aria-pressed="p.tag===tag" @click="select(p);detailOpen=true">
               {{p.name}} · {{p.tag}}　{{needsReview(p)?labels[p.review?'review':p.reason]:num(p.value)+' '+p.unit}}

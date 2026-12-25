@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { inspectionWater } from "./inspectionWater"
+import { gasSkid } from "./gasSkid"
 import { airHeader } from "./airHeader"
 import { campus, rippleMap, addGrain } from "./campus";
 import * as THREE from "three";
@@ -445,6 +446,7 @@ function buildUnit(unit: UnitConfig) {
     default:
       body = createBuilding(group, unit);
   }
+  if(unit.id==="odor_system")gasSkid(group,unit.visual_layout.size[1],!!props.night)
   unitBodies.set(unit.id, body);
   if (props.gateway) return;
   createEquipment(group, unit);
@@ -660,7 +662,7 @@ function updateLabels() {
       ...label,
       x: (v.x * 0.5 + 0.5) * width,
       y: (-0.5 * v.y + 0.5) * height,
-      visible: (props.gateway ? Boolean(props.gateway.labels[label.id]) : props.showcase ? props.pins && (["coarse_screen","aerobic_tank","mbr_tank","sludge_workshop"].includes(label.id) || label.id===selectedId.value) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
+      visible: !(props.gateway && gasDetail.value) && (props.gateway ? Boolean(props.gateway.labels[label.id]) : props.showcase ? props.pins && (["coarse_screen","aerobic_tank","mbr_tank","sludge_workshop"].includes(label.id) || label.id===selectedId.value) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
       risk: props.gateway ? (props.gateway.labels[label.id]?.issue ? "attention" : "unknown") : byId.get(label.id)?.methane_risk || "normal",
     };
   });
@@ -721,6 +723,12 @@ function pick(event: PointerEvent) {
     .find((item) => item.object.userData.unitId);
   if (!hit) return;
   const data = hit.object.userData;
+  if(gasDetail.value && hit.object.name==="gas-skid"){
+    const local=hit.object.worldToLocal(hit.point.clone())
+    if(Math.abs(local.x)<.18 && local.y>.72 && local.z>.92)inspectGas(true)
+    else inspectGas()
+    return
+  }
   if (props.gateway) return chooseUnit(data.unitId);
   if(props.showcase)emit("locate",data.unitId);
   if (data.objectType === "equipment")
@@ -729,11 +737,28 @@ function pick(event: PointerEvent) {
     store.selectSensor(data.unitId, data.objectId);
   else void store.selectUnit(data.unitId);
 }
+const gasDetail=ref(false)
+const atProbe=ref(false)
+watch(selectedId,()=>{gasDetail.value=false;atProbe.value=false},{flush:"sync"})
+function inspectGas(probe=false){
+  const cfg=selectedLayout()
+  if(!cfg || selectedId.value!=="odor_system" || !controls)return
+  if(!props.gateway)store.autoCruise=false
+  const [x,,z]=cfg.position, h=cfg.size[1]
+  controls.target.set(x,h+1.36,z+(probe?1.1:.32))
+  const eye=probe?new THREE.Vector3(.56,.37,1.65):new THREE.Vector3(-2.28,2.15,5.15)
+  camera.position.copy(controls.target).addScaledVector(eye,Math.max(1,(probe ? .85 : 1.19)/camera.aspect))
+  controls.update()
+  atProbe.value=probe
+  gasDetail.value=true
+  updateLabels()
+}
 function inspect() {
   if(props.showcase){closeUp=true;resize()}
   const cfg=selectedLayout();
   if(!cfg) return;
   if (!props.gateway) store.autoCruise=false;
+  if(selectedId.value==="odor_system")return inspectGas()
   const [x,,z]=cfg.position, [w,h,d]=cfg.size;
   controls.target.set(x,h*.86,z);
   const tank=cfg.structure.includes("tank");
@@ -750,6 +775,8 @@ function inspectHeader(){
   controls.update()
 }
 function resetView() {
+  gasDetail.value=false
+  atProbe.value=false
   if (!props.gateway) store.autoCruise=false;
   camera.position.set(12, 27, 34);
   if(props.showcase){camera.position.set(17,21,33);closeUp=false;resize()}
@@ -769,6 +796,8 @@ function birdView() {
   controls.update();
 }
 function focusUnit() {
+  gasDetail.value=false
+  atProbe.value=false
   const group = unitGroups.get(selectedId.value);
   const layout = selectedLayout();
   if (!group || !layout || !controls) return;
@@ -782,7 +811,7 @@ function focusUnit() {
   updateLabels();
 }
 watch(() => store.focusRequest, count => { if (!props.gateway && count) focusUnit(); });
-defineExpose({ inspectHeader, inspect, resetView, topView, birdView, focusUnit });
+defineExpose({ atProbe, inspectGas, inspectHeader, inspect, resetView, topView, birdView, focusUnit });
 
 let glow:THREE.CanvasTexture|undefined
 function lightCampus(){
@@ -967,6 +996,7 @@ onUnmounted(() => {
     <canvas ref="canvas" aria-label="虚拟水厂三维场景" :class="{ ready: sceneReady }" />
     <div v-if="!sceneReady" class="vp-scene-placeholder"><strong>{{ sceneError ? '三维场景未能启动' : '正在构建水厂三维场景…' }}</strong><p>{{ sceneError || '正在初始化设备、水面、工艺管线与灯光。' }}</p><button v-if="sceneError" @click="retryScene">重试三维渲染</button><div v-if="sceneError" class="vp-fallback-units"><button v-for="unit in store.config?.units || []" :key="unit.id" @click="chooseUnit(unit.id)">{{ unit.name }}</button></div></div>
     <div class="vp-scene-vignette" />
+    <button v-if="gateway && gasDetail" class="gas-back" @click="focusUnit">‹ 返回单元 · {{atProbe?'采样口示意':'设备示意'}}</button>
     <svg class="vp-leaders" width="100%" height="100%" aria-hidden="true">
       <line v-for="label in labels.filter(l => l.visible)" :key="label.id"
         :x1="label.x" :y1="label.y-8" :x2="label.anchorX" :y2="label.anchorY"
@@ -995,3 +1025,7 @@ onUnmounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.gas-back{position:absolute;z-index:5;top:12px;left:12px;border-radius:22px;background:#12353bea;color:white;padding:9px 14px;font-size:13px;border:1px solid #ffffff4d;cursor:pointer}
+</style>

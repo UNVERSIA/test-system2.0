@@ -50,6 +50,10 @@ function reset(){
       <div>主鼓风机 · 示范频率</div>
       <strong>{{store.selectedUnit.equipment.find(e=>e.id==='blower_main')?.parameter_value??'—'}} <small>Hz</small></strong>
     </template>
+    <template v-else-if="store.selectedUnitId==='odor_system'">
+      <div>集气管路 · 结构示意</div>
+      <p class="gas-note">采样位置示意，未接入气相读数。</p>
+    </template>
     <template v-else>
     <div>{{store.selectedConfig?.area}}　/　水中甲烷</div>
     <strong>{{store.selectedUnit.methane_mg_l?.toFixed(2)??'—'}} <small>mg/L</small></strong>
@@ -63,17 +67,19 @@ function reset(){
     <button :class="{warn:alarms}" @click="emit('tools',true)">示范告警　{{alarms}}　›</button>
   </div>
   <details v-if="near && store.selectedUnit" class="glass equipment-rail" :key="store.selectedUnitId">
-    <summary>示范设备　{{store.selectedUnit.equipment.length}} 台</summary>
+    <summary v-if="store.selectedUnitId==='odor_system'">集气设备说明</summary>
+    <summary v-else>示范设备　{{store.selectedUnit.equipment.length}} 台</summary>
     <div v-for="device in store.selectedUnit.equipment" :key="device.id">
       {{device.name}} <span :class="device.status">{{statuses[device.status]}}</span>
     </div>
-    <div v-if="!store.selectedUnit.equipment.length">此单元未配置设备</div>
+    <div v-if="!store.selectedUnit.equipment.length">{{store.selectedUnitId==='odor_system'?'集气设备为结构示意，未绑定设备状态':'此单元未配置设备'}}</div>
   </details>
   <div v-if="near" class="glass dock tour" aria-label="巡检路线">
     <button @click="visit(-1)">‹ 上一站</button>
     <output>{{index+1}} / {{routeUnits.length}}</output>
     <button @click="visit(1)">下一站 ›</button>
     <button v-if="['aerobic_tank','mbr_tank'].includes(store.selectedUnitId)" @click="scene?.inspectHeader()">管路特写</button>
+    <button v-else-if="store.selectedUnitId==='odor_system'" @click="scene?.inspectGas(!scene?.atProbe)">{{scene?.atProbe?'设备全景':'采样口特写'}}</button>
     <button v-else @click="scene?.inspect()">复位</button>
   </div>
   <div v-else class="glass dock">
@@ -147,4 +153,5 @@ function reset(){
  .campus-home .tour output{padding:0 3px}
 }
 @media(max-height:540px){.campus-home .equipment-rail{bottom:auto;top:70px}}
+.campus-home .campus-pick .gas-note{color:#e4f2f3!important;font-size:13px}
 </style>
