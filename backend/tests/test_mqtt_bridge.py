@@ -199,3 +199,34 @@ def test_eviction_and_atomic_cursor(tmp_path,monkeypatch):
     result = gw.view("GAS-01",now)
     assert result["mqtt"]==dict(sequence=5,skipped=2,remaining=0)
     assert len(result["history"])==3
+
+
+def test_shadow_waits_for_buffered_target_without_backdating(tmp_path,monkeypatch):
+    from app.data_ingestion import mqtt_log, shadow
+    folder = tmp_path/"bridge"
+    reg = json.loads(REG)
+    reg["outlets"][0]["shadow_cadence_s"] = 60
+    initialize(folder,json.dumps(reg).encode(),TOPIC,"127.0.0.1",8883)
+    bridge = Bridge(folder)
+    gw = create(folder)
+    start = datetime(2026,12,1,tzinfo=timezone.utc)
+    def at(seconds):
+        return start+timedelta(seconds=seconds)
+    def send(seconds):
+        assert bridge.accept(TOPIC,False,frame(at(seconds)),at(seconds))=="accepted"
+    for t in (0,60,120,180):
+        send(t)
+        gw.poll(at(t+1))
+    shadow.issue(gw,lambda:at(182))
+    gw.shadow_ready.clear()
+    monkeypatch.setattr(mqtt_log,"PAGE",1)
+    send(200)
+    send(240)
+    gw.poll(at(361))
+    assert gw.view(now=at(361))["status"]=="catchup"
+    assert not gw.shadow_ready.is_set()
+    gw.poll(at(362))
+    report = gw.view("GAS-01",at(362))["outlet"]["shadow"]
+    assert len(report["trials"])==1
+    assert report["trials"][0]["status"]=="invalid"
+    assert report["trials"][0]["result"]["checked"]==at(362).isoformat()
