@@ -100,6 +100,10 @@ test('脱敏样例完成十步接入、质量审计、统一回放、缺失显�
   await expect(page.locator('.vp-detail-panel')).toContainText('4.20 mg/L')
   await expect(page.locator('.vp-unit-label', { hasText: '厌氧池' })).toHaveClass(/risk-critical/)
   await expect(page.getByTestId('state-trend')).toContainText('4.20')
+  // 08:04 is BAD. The next segment must restart at 08:05.
+  await expect(page.locator('[data-testid="state-trend"] path.trend-methane')).toHaveAttribute(
+    'd', /^M24[.]0,[^M]+M617[.]3,[^M]+$/,
+  )
   state = await (await request.get(`${backend}/state`)).json()
   const anaerobic = state.units.find((unit: { unit_id: string }) => unit.unit_id === 'anaerobic_tank')
   const layer = page.getByLabel('三维测点图层')
@@ -126,6 +130,8 @@ test('脱敏样例完成十步接入、质量审计、统一回放、缺失显�
   })
   await expect(page.getByTestId('quality-DO')).toContainText('无记录')
   await expect(page.getByTestId('trend-do')).toContainText('无记录')
+  await expect(page.locator('.vp-kpis strong').nth(0)).toHaveText('无有效值')
+  await expect(page.locator('.vp-kpis strong').nth(2)).toHaveText('无有效值')
   await page.getByRole('button', { name: '粗格栅', exact: true }).click()
   await expect(page.getByTestId('quality-COD')).toContainText('无测点')
   await page.setViewportSize({ width: 1366, height: 768 })

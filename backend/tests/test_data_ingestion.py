@@ -419,3 +419,38 @@ def test_water_methane_not_repeated_or_graded_on_gas_only_and_bad_frames(client)
     history = virtual_plant.history("anaerobic_tank",120)
     assert [p.methane_mg_l for p in history]==[4.2,None,5.1,0.]
     assert [p.methane_quality_code for p in history]==["GOOD",None,"BAD","GOOD"]
+
+
+def test_asynchronous_history_keeps_raw_quality_without_forward_fill(client):
+    from types import SimpleNamespace
+    from app.simulation.replay import ReplayEngine
+
+    def sample(minute, tag, value, quality="GOOD", source="A"):
+        return _record(minute, tag, value).model_copy(update={
+            "unit_id": "coarse_screen", "quality_code": quality, "source_tag": source,
+        })
+
+    samples = [sample(0, "level", 51), sample(0, "flow", 130), sample(0, "COD", 230),
+               sample(1, "DO", 1.1, "BAD"), sample(9, "level", 0, "UNKNOWN"),
+               sample(9, "DO", 0), sample(9, "COD", 90, "INVALID")]
+    report = SimpleNamespace(grade="B", replay_anomaly_timestamps=[])
+    engine = ReplayEngine(virtual_plant.demo.config, "0" * 32, samples, report)
+    engine.seek(index=2)
+    first, middle, last = engine.history("coarse_screen", 120)
+    assert first.inflow_m3_d == first.outflow_m3_d == 130
+    assert first.flow_quality_code == "GOOD" and first.do_mg_l is None
+    assert middle.level_pct is middle.cod_mg_l is middle.outflow_m3_d is middle.inflow_m3_d is None
+    assert middle.level_quality_code is middle.cod_quality_code is middle.flow_quality_code is None
+    assert middle.do_mg_l == 1.1 and middle.do_quality_code == "BAD"
+    assert last.level_pct == last.do_mg_l == 0 and last.level_quality_code == "UNKNOWN"
+    assert last.cod_mg_l == 90 and last.cod_quality_code == "INVALID"
+    assert engine.units["coarse_screen"].outflow_m3_d == 130
+    assert engine.current_state().total_inflow_m3_d is None
+    assert engine.seek(index=0).total_inflow_m3_d == 130
+    engine.seek(index=0)
+    engine.seek(index=2)
+    assert engine.history("coarse_screen", 120) == [first, middle, last]
+    samples.append(sample(10, "DO", 3, source="B"))
+    engine = ReplayEngine(virtual_plant.demo.config, "0" * 32, samples, report)
+    engine.seek(index=3)
+    assert all(p.do_mg_l is None and p.do_quality_code is None for p in engine.history("coarse_screen", 120))

@@ -105,6 +105,16 @@ const replayProgress = computed(() => {
   const replay = store.state?.replay;
   return replay ? Math.round(replay.index / Math.max(replay.total_timestamps - 1, 1) * 100) : 0;
 });
+function sampleNote(metric: string) {
+  if (!isUploaded.value) return "";
+  const points = store.selectedUnit?.sensors.filter(s => s.metric === metric) ?? [];
+  if (points.length > 1) return " · 多测点";
+  const point = points[0];
+  if (point?.value == null) return "";
+  const held = isHeld(point.sampled_at, store.state?.timestamp);
+  const pending = point.quality_code?.trim().toUpperCase() !== "GOOD";
+  return (held ? " · 沿用" : "") + (pending ? " · 待核" : "");
+}
 const qualityItems = computed(() => {
   const unit = store.selectedUnit;
   const q = unit?.water_quality || {};
@@ -120,6 +130,9 @@ const qualityItems = computed(() => {
     { label: "温度", metric: "temperature", value: q.temperature, unit: "°C", availability: availability("temperature") },
   ];
 });
+function flowDisplay(value: number | null | undefined) {
+  return isUploaded.value && value == null ? "无有效值" : formatValue(value);
+}
 function formatValue(value: number | null | undefined, digits = 0, availability: Availability = "no_record") {
   if (value === null || value === undefined || Number.isNaN(value)) return availability === "no_sensor" ? "无测点" : "无记录";
   return value.toFixed(digits);
@@ -306,10 +319,10 @@ onUnmounted(() => store.stopPolling());
             <template v-else>示范水中甲烷
             {{formatValue(store.selectedUnit.methane_mg_l,2,store.selectedUnit.metric_availability?.methane)}} {{store.selectedUnit.methane_mg_l==null?'':'mg/L'}}</template>
           </div>
-          <div class="vp-kpis">
-            <div><small>进水流量</small><strong>{{ formatValue(store.state.total_inflow_m3_d) }}</strong><span>m³/d</span></div>
-            <div><small>出水流量</small><strong>{{ formatValue(store.state.total_outflow_m3_d) }}</strong><span>m³/d</span></div>
-            <div><small>储量变化指示</small><strong>{{ formatValue(waterBalanceDelta) }}</strong><span>m³/d</span></div>
+          <div class="vp-kpis" :title="isUploaded ? '流量只显示本时刻单一测点的合格读数，原值可在单元详情查看' : undefined">
+            <div><small>进水流量</small><strong>{{ flowDisplay(store.state.total_inflow_m3_d) }}</strong><span>m³/d</span></div>
+            <div><small>出水流量</small><strong>{{ flowDisplay(store.state.total_outflow_m3_d) }}</strong><span>m³/d</span></div>
+            <div><small>进出水流量绝对差</small><strong>{{ flowDisplay(waterBalanceDelta) }}</strong><span>m³/d</span></div>
             <div><small>{{ isUploaded ? "累计记录能耗" : "累计示范能耗" }}</small><strong>{{ formatValue(store.state.total_energy_kwh, 1) }}</strong><span>kWh</span></div>
           </div>
           <BlowerCutaway v-if="showBlower && canInspectBlower" @close="showBlower=false"/>
@@ -332,9 +345,9 @@ onUnmounted(() => store.stopPolling());
               <span :class="`unit-status ${store.selectedUnit.status}`">{{ statusName(store.selectedUnit.status) }}</span>
             </div>
             <div class="vp-detail-stats">
-              <div><small>液位</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level_pct) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
+              <div><small>液位{{ sampleNote('level') }}</small><strong>{{ formatValue(store.selectedUnit.level_pct, 1, store.selectedUnit.metric_availability?.level) }}<template v-if="store.selectedUnit.level_pct !== null">%</template></strong></div>
               <div><small>有效容积</small><strong>{{ store.selectedConfig.effective_volume_m3 }} m³</strong></div>
-              <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
+              <div><small>出流{{ sampleNote('flow') }}</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.flow) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
               <div v-if="canInspectBlower"><small>示范频率</small><strong>{{blowerHz}} Hz</strong></div>
               <div v-else-if="isUploaded" :data-testid="gasView?'gas-stat':'water-stat'"><small>{{gasView?'气相':'水中'}}甲烷记录值</small><strong>{{replayReading}}</strong></div>
               <div v-else-if="noWaterMethane"><small>水中甲烷</small><strong>未配置</strong></div>
@@ -378,7 +391,7 @@ onUnmounted(() => store.stopPolling());
               <h4>当前测点</h4>
               <div class="vp-quality-grid">
                 <div v-for="item in qualityItems" :key="item.metric" :data-testid="`quality-${item.metric}`" :class="`availability-${item.availability}`">
-                  <span>{{ item.label }}</span><b>{{ formatValue(item.value, 2, item.availability) }}</b><small>{{ item.unit }}</small>
+                  <span>{{ item.label }}{{ sampleNote(item.metric) }}</span><b>{{ formatValue(item.value, 2, item.availability) }}</b><small>{{ item.unit }}</small>
                 </div>
               </div>
               <button v-for="sensor in store.selectedUnit.sensors" :key="sensor.id" class="vp-sensor-row" :class="{ selected: store.selectedSensorId === sensor.id }" @click="store.selectSensor(store.selectedUnit!.unit_id, sensor.id)">

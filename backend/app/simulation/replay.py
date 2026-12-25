@@ -205,12 +205,25 @@ class ReplayEngine:
 
     def _record_history(self, timestamp: datetime) -> None:
         for unit_id, unit in self.units.items():
-            energies = [item.energy_kwh for item in unit.equipment if item.energy_kwh is not None]
-            # A held snapshot value is not a new water methane measurement.
-            water = [s for s in unit.sensors if s.metric == "methane"]
-            sampled = water[0] if len(water)==1 and water[0].sampled_at==timestamp else None
-            point = HistoryPoint(simulation_minute=self.simulation_minute, unit_id=unit_id, timestamp=timestamp, level_pct=unit.level_pct, inflow_m3_d=unit.inflow_m3_d, outflow_m3_d=unit.outflow_m3_d, methane_mg_l=unit.methane_mg_l if sampled else None,
-                methane_quality_code=sampled.quality_code if sampled else None, cod_mg_l=unit.water_quality.get("COD"), do_mg_l=unit.water_quality.get("DO"), energy_kwh=sum(energies) if energies else None)
+            # Snapshot fields may be held. Only unique, same-frame samples belong in history.
+            current = {
+                sensor.metric: sensor.quality_code for sensor in unit.sensors
+                if sensor.sampled_at == timestamp and len(self._points[unit_id, sensor.metric]) == 1
+            }
+            point = HistoryPoint(
+                simulation_minute=self.simulation_minute, unit_id=unit_id, timestamp=timestamp,
+                level_pct=unit.level_pct if "level" in current else None,
+                level_quality_code=current.get("level"),
+                inflow_m3_d=unit.inflow_m3_d if "flow" in current else None,
+                outflow_m3_d=unit.outflow_m3_d if "flow" in current else None,
+                flow_quality_code=current.get("flow"),
+                methane_mg_l=unit.methane_mg_l if "methane" in current else None,
+                methane_quality_code=current.get("methane"),
+                cod_mg_l=unit.water_quality.get("COD") if "COD" in current else None,
+                cod_quality_code=current.get("COD"),
+                do_mg_l=unit.water_quality.get("DO") if "DO" in current else None,
+                do_quality_code=current.get("DO"),
+            )
             self.history_by_unit[unit_id].append(point)
 
     def _rebuild(self, index: int) -> None:
@@ -251,6 +264,12 @@ class ReplayEngine:
             self.running = False
             self.last_wall_time = None
 
+    def _current_flow(self, unit_id: str) -> float | None:
+        point = self.history_by_unit[unit_id][-1]
+        if (point.flow_quality_code or "").strip().upper() != "GOOD":
+            return None
+        return point.outflow_m3_d
+
     def current_state(self, advance_clock: bool = True) -> PlantState:
         with self._lock:
             if advance_clock:
@@ -271,8 +290,8 @@ class ReplayEngine:
                 plant_id=self.config.plant_id, data_mode=DataMode.UPLOADED,
                 simulation_minute=self.simulation_minute, running=self.running, speed=self.speed,
                 scenario_id="uploaded_replay", units=copy.deepcopy(list(self.units.values())),
-                alarms=copy.deepcopy(self.alarms), total_inflow_m3_d=self.units["coarse_screen"].inflow_m3_d,
-                total_outflow_m3_d=self.units["effluent_area"].outflow_m3_d,
+                alarms=copy.deepcopy(self.alarms), total_inflow_m3_d=self._current_flow("coarse_screen"),
+                total_outflow_m3_d=self._current_flow("effluent_area"),
                 total_energy_kwh=sum(energies) if energies else None,
                 methane_risk_counts=counts,
                 disclaimer="UPLOADED离线回放：仅显示上传记录；缺失指标不补零、不混入DEMO值，不代表实时运行",

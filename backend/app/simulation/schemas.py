@@ -213,6 +213,10 @@ class HistoryPoint(BaseModel):
     outflow_m3_d: float | None = None
     methane_mg_l: float | None = None
     methane_quality_code: str | None = None
+    level_quality_code: str | None = None
+    flow_quality_code: str | None = None
+    cod_quality_code: str | None = None
+    do_quality_code: str | None = None
     cod_mg_l: float | None = None
     do_mg_l: float | None = None
     energy_kwh: float | None = None

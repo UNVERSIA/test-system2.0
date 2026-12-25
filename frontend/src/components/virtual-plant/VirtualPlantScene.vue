@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   useVirtualPlantStore,
+  type SensorState,
   type ConnectionConfig,
   type UnitConfig,
 } from "../../stores/virtualPlant";
@@ -565,6 +566,11 @@ function buildScene() {
     risk: "normal",
   }));
 }
+function usableSample(sensors: SensorState[], metric: string, frame?: string | null) {
+  const points = sensors.filter(s => s.metric === metric);
+  return points.length === 1 && points[0].quality_code?.trim().toUpperCase() === "GOOD"
+    && !!frame && !!points[0].sampled_at && Date.parse(points[0].sampled_at) === Date.parse(frame);
+}
 function updateVisualState() {
   if (props.gateway) {
     unitBodies.forEach((body,id)=>{
@@ -607,7 +613,8 @@ function updateVisualState() {
     const water = waterSurfaces.get(unit.unit_id);
     const cfg = store.config?.units.find((item) => item.id === unit.unit_id);
     if (water && cfg) {
-      water.visible = unit.level_pct !== null && unit.level_pct !== undefined;
+      water.visible = unit.level_pct != null &&
+        (state.data_mode === "DEMO" || usableSample(unit.sensors, "level", state.timestamp));
       if (water.visible) {
         const base =
           ["channel","outlet"].includes(cfg.visual_layout.structure) ? 0.3 : 0.15;
@@ -642,7 +649,8 @@ function updateVisualState() {
   pipeObjects.forEach(item => {
     const source = state.units.find(unit => unit.unit_id === item.userData.source);
     const observedFlow = source?.outflow_m3_d;
-    const observable = item.userData.medium === "water" && observedFlow != null && observedFlow > 0;
+    const observable = item.userData.medium === "water" && observedFlow != null && observedFlow > 0
+      && !!source && usableSample(source.sensors, "flow", state.timestamp);
     item.visible = store.showPipelines && (!item.userData.curve || state.data_mode === "DEMO" || observable);
   });
 }

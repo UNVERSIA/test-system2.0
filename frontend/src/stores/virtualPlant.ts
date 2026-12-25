@@ -163,6 +163,10 @@ export interface HistoryPoint {
   outflow_m3_d: number | null;
   methane_mg_l: number | null;
   methane_quality_code?: string | null;
+  level_quality_code?: string | null;
+  flow_quality_code?: string | null;
+  cod_quality_code?: string | null;
+  do_quality_code?: string | null;
   cod_mg_l: number | null;
   do_mg_l: number | null;
   energy_kwh: number | null;

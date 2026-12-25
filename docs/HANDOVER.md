@@ -218,3 +218,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 三维巡检的介质与时间核对
 
 见 TWIN_ROUTE.md。更换 demo_plant.json 时无水相入口的 initial_methane_mg_l 填 null。检查 replay.py、UnitTrendChart.vue 和 VirtualPlantPage.vue。回归顺序为高值水样、仅气样、质量异常水样、合格零值。确认沿用不重报，待核有原值，零值可见。下一步核查其他指标的历史补值及跨仪表时间对齐，现场仍缺台账和独立实测序列。
+
+## 错时采样回归
+
+见 TWIN_ROUTE.md。先看 test_asynchronous_history_keeps_raw_quality_without_forward_fill，再看 virtual-plant-v2-1.spec.ts 的 08:04 BAD 帧和 08:05 断线后首点。ReplayEngine._record_history 保留质量码，_current_flow 读取当前帧，单元快照仍可沿用。回放前端检查 sampleNote、UnitTrendChart 与 VirtualPlantScene。下一步核查设备状态沿用期间事件列表是否重复累加，以及整批停采期间的连线策略。

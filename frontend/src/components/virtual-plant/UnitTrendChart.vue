@@ -5,29 +5,44 @@ const store = useVirtualPlantStore();
 const width = 760;
 const height = 160;
 const pad = 24;
-function pathFor(values: Array<number | null | undefined>) {
-  const valid = values.filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value));
-  if (!valid.length) return "";
-  const min = Math.min(...valid);
-  const max = Math.max(...valid);
-  let drawing = false;
-  return values.map((value, index) => {
-    if (value === null || value === undefined || !Number.isFinite(value)) {
-      drawing = false;
-      return "";
-    }
-    const x = pad + (index / Math.max(values.length - 1, 1)) * (width - pad * 2);
-    const y = height - pad - ((value - min) / Math.max(max - min, 0.001)) * (height - pad * 2);
-    const command = drawing ? "L" : "M";
-    drawing = true;
-    return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).filter(Boolean).join(" ");
-}
-const levelPath = computed(() => pathFor(store.history.map((item) => item.level_pct)));
-const methanePath = computed(() => pathFor(store.history.map((item) => isUploaded.value && item.methane_quality_code?.trim().toUpperCase()!=="GOOD" ? null : item.methane_mg_l)));
-const doPath = computed(() => pathFor(store.history.map((item) => item.do_mg_l)));
-const last = computed(() => store.history[store.history.length - 1]);
 const isUploaded = computed(() => store.state?.data_mode === "UPLOADED");
+const positions = computed(() => {
+  const times = store.history.map(row => isUploaded.value
+    ? Date.parse(row.timestamp ?? "") : row.simulation_minute);
+  const span = times[times.length - 1] - times[0];
+  if (!times.every(Number.isFinite) || !(span > 0)) return times.map(() => width / 2);
+  return times.map(time => pad + (time - times[0]) / span * (width - 2 * pad));
+});
+function pending(code?: string | null) {
+  return isUploaded.value && code?.trim().toUpperCase() !== "GOOD";
+}
+function series(field: "level_pct" | "methane_mg_l" | "do_mg_l",
+                quality: "level_quality_code" | "methane_quality_code" | "do_quality_code") {
+  return computed(() => {
+    const values = store.history.map(row => pending(row[quality]) ? null : row[field]);
+    const valid = values.filter((v): v is number => Number.isFinite(v));
+    if (!valid.length) return "";
+    const min = Math.min(...valid);
+    const span = Math.max(...valid) - min;
+    let drawing = false;
+    return values.map((value, index) => {
+      if (value == null || !Number.isFinite(value)) {
+        drawing = false;
+        return "";
+      }
+      const y = span ? height - pad - (value - min) / span * (height - pad * 2) : height / 2;
+      const xy = positions.value[index].toFixed(1) + "," + y.toFixed(1);
+      // A round cap on a zero-length segment makes isolated samples visible.
+      const segment = drawing ? "L" + xy : "M" + xy + "h0";
+      drawing = true;
+      return segment;
+    }).filter(Boolean).join(" ");
+  });
+}
+const levelPath = series("level_pct", "level_quality_code");
+const methanePath = series("methane_mg_l", "methane_quality_code");
+const doPath = series("do_mg_l", "do_quality_code");
+const last = computed(() => store.history[store.history.length - 1]);
 function availability(metric: string): Availability {
   return store.selectedUnit?.metric_availability?.[metric] || (isUploaded.value ? "no_record" : "ok");
 }
@@ -43,19 +58,19 @@ const clock = computed(() => {
 <template>
   <div class="vp-trend" data-testid="state-trend">
     <div class="trend-head">
-      <strong>{{ store.selectedUnit?.name || "未选择单元" }} · 状态趋势</strong>
+      <strong>{{ store.selectedUnit?.name || "未选择单元" }} · 状态趋势 · 各曲线独立缩放</strong>
       <span data-testid="trend-clock">{{ clock }}</span>
     </div>
-    <svg :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none">
+    <svg stroke-linecap="round" :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none">
       <line v-for="n in 4" :key="n" :x1="pad" :x2="width - pad" :y1="pad + ((n - 1) * (height - pad * 2)) / 3" :y2="pad + ((n - 1) * (height - pad * 2)) / 3" />
       <path :d="levelPath" class="trend-level" />
       <path :d="methanePath" class="trend-methane" />
       <path :d="doPath" class="trend-do" />
     </svg>
     <div class="trend-legend">
-      <span><i class="level" />液位 {{ display(last?.level_pct, 1, "level_pct") }}<template v-if="last?.level_pct !== null && last?.level_pct !== undefined">%</template></span>
-      <span><i class="methane" />水中甲烷 <template v-if="isUploaded && last?.methane_mg_l!=null && last.methane_quality_code?.trim().toUpperCase()!=='GOOD'">待核 · </template>{{ display(last?.methane_mg_l, 2, "methane") }}<template v-if="last?.methane_mg_l !== null && last?.methane_mg_l !== undefined"> mg/L</template></span>
-      <span data-testid="trend-do"><i class="do" />DO {{ display(last?.do_mg_l, 2, "DO") }}<template v-if="last?.do_mg_l !== null && last?.do_mg_l !== undefined"> mg/L</template></span>
+      <span><i class="level" />液位 <template v-if="last?.level_pct != null && pending(last.level_quality_code)">待核 · </template>{{ display(last?.level_pct, 1, "level") }}<template v-if="last?.level_pct !== null && last?.level_pct !== undefined">%</template></span>
+      <span><i class="methane" />水中甲烷 <template v-if="last?.methane_mg_l != null && pending(last.methane_quality_code)">待核 · </template>{{ display(last?.methane_mg_l, 2, "methane") }}<template v-if="last?.methane_mg_l !== null && last?.methane_mg_l !== undefined"> mg/L</template></span>
+      <span data-testid="trend-do"><i class="do" />DO <template v-if="last?.do_mg_l != null && pending(last.do_quality_code)">待核 · </template>{{ display(last?.do_mg_l, 2, "DO") }}<template v-if="last?.do_mg_l !== null && last?.do_mg_l !== undefined"> mg/L</template></span>
     </div>
   </div>
 </template>
