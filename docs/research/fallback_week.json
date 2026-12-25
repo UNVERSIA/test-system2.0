@@ -1,0 +1,194 @@
+{
+  "synthetic": true,
+  "source": "shadow_week.py",
+  "due": 168,
+  "unknown": 4,
+  "runs": [
+    {
+      "threshold_kg_ch4_h": 1.1,
+      "min_lead_s": 0,
+      "known_high": 116,
+      "scores": {
+        "persistence": {
+          "hit": 97,
+          "below": 6,
+          "no_timely_result_high": 13,
+          "false_positive": 9,
+          "true_negative": 37,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 76,
+          "below": 2,
+          "no_timely_result_high": 38,
+          "false_positive": 3,
+          "true_negative": 38,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 100,
+          "below": 3,
+          "no_timely_result_high": 13,
+          "false_positive": 4,
+          "true_negative": 42,
+          "fallback_used": 30
+        }
+      }
+    },
+    {
+      "threshold_kg_ch4_h": 1.1,
+      "min_lead_s": 3595,
+      "known_high": 116,
+      "scores": {
+        "persistence": {
+          "hit": 43,
+          "below": 4,
+          "no_timely_result_high": 69,
+          "false_positive": 4,
+          "true_negative": 10,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 34,
+          "below": 2,
+          "no_timely_result_high": 80,
+          "false_positive": 2,
+          "true_negative": 11,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 44,
+          "below": 3,
+          "no_timely_result_high": 69,
+          "false_positive": 2,
+          "true_negative": 12,
+          "fallback_used": 12
+        }
+      }
+    },
+    {
+      "threshold_kg_ch4_h": 1.2,
+      "min_lead_s": 0,
+      "known_high": 53,
+      "scores": {
+        "persistence": {
+          "hit": 46,
+          "below": 6,
+          "no_timely_result_high": 1,
+          "false_positive": 6,
+          "true_negative": 91,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 35,
+          "below": 1,
+          "no_timely_result_high": 17,
+          "false_positive": 2,
+          "true_negative": 81,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 49,
+          "below": 3,
+          "no_timely_result_high": 1,
+          "false_positive": 3,
+          "true_negative": 94,
+          "fallback_used": 30
+        }
+      }
+    },
+    {
+      "threshold_kg_ch4_h": 1.2,
+      "min_lead_s": 3595,
+      "known_high": 53,
+      "scores": {
+        "persistence": {
+          "hit": 19,
+          "below": 1,
+          "no_timely_result_high": 33,
+          "false_positive": 3,
+          "true_negative": 38,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 14,
+          "below": 0,
+          "no_timely_result_high": 39,
+          "false_positive": 2,
+          "true_negative": 33,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 20,
+          "below": 0,
+          "no_timely_result_high": 33,
+          "false_positive": 2,
+          "true_negative": 39,
+          "fallback_used": 12
+        }
+      }
+    },
+    {
+      "threshold_kg_ch4_h": 1.3,
+      "min_lead_s": 0,
+      "known_high": 3,
+      "scores": {
+        "persistence": {
+          "hit": 2,
+          "below": 1,
+          "no_timely_result_high": 0,
+          "false_positive": 1,
+          "true_negative": 145,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 3,
+          "below": 0,
+          "no_timely_result_high": 0,
+          "false_positive": 0,
+          "true_negative": 116,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 3,
+          "below": 0,
+          "no_timely_result_high": 0,
+          "false_positive": 0,
+          "true_negative": 146,
+          "fallback_used": 30
+        }
+      }
+    },
+    {
+      "threshold_kg_ch4_h": 1.3,
+      "min_lead_s": 3595,
+      "known_high": 3,
+      "scores": {
+        "persistence": {
+          "hit": 0,
+          "below": 1,
+          "no_timely_result_high": 2,
+          "false_positive": 0,
+          "true_negative": 60,
+          "fallback_used": 0
+        },
+        "residual_forest": {
+          "hit": 1,
+          "below": 0,
+          "no_timely_result_high": 2,
+          "false_positive": 0,
+          "true_negative": 48,
+          "fallback_used": 0
+        },
+        "forest_else_persistence": {
+          "hit": 1,
+          "below": 0,
+          "no_timely_result_high": 2,
+          "false_positive": 0,
+          "true_negative": 60,
+          "fallback_used": 12
+        }
+      }
+    }
+  ]
+}

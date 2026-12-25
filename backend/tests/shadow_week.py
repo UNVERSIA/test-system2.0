@@ -43,7 +43,12 @@ def simulate(folder):
         assert report["total"][key]==view["outlet"]["shadow"]["coverage"][key]
         assert report["total"][key]==sum(day[key] for day in report["days"])
     assert report["total"]["missing"]==2 and report["total"]["invalid"]==1
-    return {"snapshot":jsonable_encoder(view),"report":report}
+    review = shadow_period.report(gw,shadow_period.Query(**{**report["query"],"high_kg_ch4_h":1.2}))
+    high = review["total"]["high"]
+    assert high["observed_high"] > 0
+    for m in high["methods"].values():
+        assert high["observed_high"] == high["unissued_high"] + sum(m[k] for k in ("hit","below","late","unavailable"))
+    return {"snapshot":jsonable_encoder(view),"report":report,"review":review}
 
 
 if __name__=="__main__":

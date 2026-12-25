@@ -98,3 +98,33 @@ def test_unissued_valid_only_preserved_across_restart(tmp_path):
         db.execute("DROP TABLE shadow_unissued")
     legacy = period.report(gw,query(gw))["total"]
     assert legacy["unissued_observed"]==0 and legacy["unissued_peak_kg_ch4_h"] is None
+
+
+def test_threshold_accounting():
+    stats = period.Stats(2.)
+    stats.observe(2.)
+    stats.observe(2., {"persistence":2.}, False)
+    stats.observe(2., {"persistence":1.}, True)
+    stats.observe(2., dict.fromkeys(period.METHODS, 2.), True)
+    stats.observe(1., dict.fromkeys(period.METHODS, 2.), True)
+    h = stats.high
+    assert (h["observed_high"], h["unissued_high"], h["paired_high"]) == (4,1,1)
+    assert h["methods"]["persistence"] == dict(hit=1, below=1, late=1, unavailable=0,
+        false_positive=1, true_negative=0, paired_hit=1, paired_false_positive=1)
+    assert h["methods"]["relative_forest"]["unavailable"] == 2
+
+
+def test_threshold_query(tmp_path):
+    gw = trial(tmp_path)
+    for bad in [0, -1, float("inf"), True, "2"]:
+        with pytest.raises(ValidationError):
+            query(gw, high_kg_ch4_h=bad)
+    sample(gw,241,(240,)*4)
+    sample(gw,301,(300,)*4,quality="BAD")
+    r = period.report(gw,query(gw,high_kg_ch4_h=1., min_lead_s=59))
+    h = r["total"]["high"]
+    assert h == r["days"][0]["high"]
+    assert (h["observed_high"],h["unissued_high"],h["unknown"]) == (4,3,1)
+    assert h["methods"]["persistence"]["late"] == 1
+    assert h["methods"]["relative_forest"]["unavailable"] == 1
+    assert period.report(gw,query(gw))["total"]["high"] is None

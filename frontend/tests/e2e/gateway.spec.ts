@@ -283,6 +283,7 @@ test('只读试预测先保存再核对目标',async({page})=>{
   const period=page.getByRole('dialog',{name:'试预测期间复核'})
   await expect(period).toContainText('已发 1 / 应发 1')
   await expect(period).toContainText('暂不比较误差')
+  await period.getByLabel(/复核高值线/).fill('1.2')
   await period.getByLabel(/最低提前量/).fill('31')
   await expect(period.getByText('导出 JSON')).toHaveCount(0)
   await period.getByText('生成报告').click()
@@ -290,6 +291,8 @@ test('只读试预测先保存再核对目标',async({page})=>{
   await period.getByText('导出 JSON').click()
   const json=JSON.parse(readFileSync(await (await saved).path(),'utf8'))
   expect(json.total).toMatchObject({due:1,issued:1,timely:0,paired:0,metrics:{}})
+  expect(json.total.high).toMatchObject({observed_high:1,unknown:0,paired_high:0,
+    methods:{persistence:{late:1,hit:0},residual_forest:{unavailable:1}}})
   expect(json.days).toHaveLength(7)
   await period.getByText('关闭',{exact:true}).click()
   await page.screenshot({path:'../work/web-desktop.png'})
@@ -311,6 +314,10 @@ test('一周合成试预测期间复核和逐日明细',async({page})=>{
   await page.route('**/api/virtual-plant/monitor**',route=>{
     const r=route.request()
     if(r.method()==='POST' && r.url().endsWith('/shadow-period')){
+      if(r.postDataJSON().high_kg_ch4_h===1.2){
+        expect(r.postDataJSON()).toMatchObject(fixture.review.query)
+        return route.fulfill({json:fixture.review})
+      }
       expect(r.postDataJSON()).toMatchObject(fixture.report.query)
       return route.fulfill({json:fixture.report})
     }
@@ -328,4 +335,16 @@ test('一周合成试预测期间复核和逐日明细',async({page})=>{
   await page.screenshot({path:'../work/shadow-week.png'})
   await period.getByText('逐日明细').click()
   await expect(period.locator('details tbody tr')).toHaveCount(7)
+  await period.getByLabel(/复核高值线/).fill('1.2')
+  await period.getByRole('button',{name:'生成报告'}).click()
+  const risk=period.locator('.risk')
+  await expect(risk).toContainText('确认高值 '+fixture.review.total.high.observed_high+' 期')
+  await risk.locator('summary').click()
+  await expect(risk.locator('tbody tr')).toHaveCount(8)
+  await page.screenshot({path:'../work/high-review.png'})
+  await page.setViewportSize({width:390,height:844})
+  expect(await period.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy()
+  const download=page.waitForEvent('download')
+  await period.getByText('导出 JSON').click()
+  expect(JSON.parse(readFileSync(await (await download).path(),'utf8')).total.high).toEqual(fixture.review.total.high)
 })

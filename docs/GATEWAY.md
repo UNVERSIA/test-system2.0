@@ -120,3 +120,7 @@ npm.cmd run test:e2e -- gateway.spec.ts virtual-plant-v1 virtual-plant-v2-1 --tr
 ## 2026-12-20 · 未发预测时段复核
 
 仅对启用固定周期试预测的出口生效。采集事务将未发预测且通过四表同刻校验的计划目标写入 shadow_unissued，按台账版本、出口、目标时刻去重，保留首读证据和公式版本。不会补发预测或参与四法评分。shadow-period-v1 的 total 和 days 增加 unissued_observed（有留存核算值的未发期数）、unissued_peak_kg_ch4_h（这些期中最大核算流率，无记录时为 null）。不追溯补齐升级前的历史。零条留存不能推断零排放，最大值也不能代表全部未发时段或全厂。新表随网关库保存，暂无自动清理。
+
+## 高值复核
+
+shadow-period-v1 接受可选正数 high_kg_ch4_h。核算值与预测值均按大于等于该线判高。每天及期间 high.observed_high 包括有记录的未发高值。对每种方法，全部高值等于未发高值 unissued_high 加方法无结果 unavailable、提前不足 late、及时但预测低于线 below、及时命中 hit，依次互斥。误报 false_positive 仅计有及时预测且核算低于线的期。unknown 为应发期扣除已核对及未发有核算记录的期数，含缺测、无效、待核对、版本不符和无法追溯的历史。共同样本分母为 eligible，其中高值 paired_high，分子分别为 paired_hit 与 paired_false_positive。按目标期而非独立排放事件统计。高值线允许事后选择，评价报告需另行保存事前试验方案，不能据此证明现场预警效果。

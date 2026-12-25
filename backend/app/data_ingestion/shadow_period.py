@@ -20,6 +20,7 @@ class Query(BaseModel):
     tag: str = Field(min_length=1, max_length=96)
     start: date
     end: date
+    high_kg_ch4_h: float | None = Field(default=None, strict=True, gt=0, allow_inf_nan=False)
     min_lead_s: int = Field(default=0, ge=0, le=86400, strict=True)
 
     @model_validator(mode="after")
@@ -30,13 +31,49 @@ class Query(BaseModel):
 
 
 class Stats:
-    def __init__(self):
+    def __init__(self, threshold=None):
+        self.threshold = threshold
+        self.high = dict(observed_high=0, unissued_high=0, paired_high=0,
+                         methods={k: dict(hit=0, below=0, late=0, unavailable=0,
+                                          false_positive=0, true_negative=0,
+                                          paired_hit=0, paired_false_positive=0) for k in METHODS})
+
         self.counts = dict(due=0,unissued_observed=0,issued=0,off_grid=0,pending=0,invalid=0,missing=0,scored=0,
                            timely=0,paired=0,eligible=0,incompatible=0)
         self.errors = {k:[0.,0.,0.] for k in METHODS}
         self.lead_sum = 0.
         self.minimum = None
         self.unissued_peak = None
+
+    def observe(self, actual, estimates=None, timely=False):
+        if self.threshold is None:
+            return
+        if type(actual) not in (float, int) or not isfinite(actual) or actual < 0:
+            raise ValueError("无效核算值")
+        high = actual >= self.threshold
+        self.high["observed_high"] += int(high)
+        if estimates is None:
+            self.high["unissued_high"] += int(high)
+            return
+        paired = timely and all(k in estimates for k in METHODS)
+        self.high["paired_high"] += int(high and paired)
+        for key, counts in self.high["methods"].items():
+            if key not in estimates:
+                counts["unavailable"] += int(high)
+                continue
+            prediction = estimates[key]
+            if type(prediction) not in (float, int) or not isfinite(prediction):
+                raise ValueError("无效预测值")
+            if not timely:
+                counts["late"] += int(high)
+                continue
+            alert = prediction >= self.threshold
+            if high:
+                counts["hit" if alert else "below"] += 1
+            else:
+                counts["false_positive" if alert else "true_negative"] += 1
+            if paired and alert:
+                counts["paired_hit" if high else "paired_false_positive"] += 1
 
     def add(self, lead, status, errors, threshold):
         c = self.counts
@@ -62,7 +99,9 @@ class Stats:
         n = c["eligible"]
         metrics = {k:dict(mae=a/n,rmse=sqrt(b/n),bias=d/n)
                    for k,(a,b,d) in self.errors.items()} if n else {}
-        return dict(**c,unissued_peak_kg_ch4_h=self.unissued_peak,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
+        if self.threshold is not None:
+            self.high["unknown"] = c["due"] - c["scored"] - c["unissued_observed"]
+        return dict(**c,high=self.high if self.threshold is not None else None,unissued_peak_kg_ch4_h=self.unissued_peak,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
                     mean_lead_s=self.lead_sum/c["issued"] if c["issued"] else None,metrics=metrics)
 
 
@@ -104,7 +143,7 @@ def report(collector, request):
     step = timedelta(seconds=outlet.shadow_cadence_s)
     start = datetime.combine(request.start,time.min,LOCAL).astimezone(timezone.utc)
     end = datetime.combine(request.end,time.min,LOCAL).astimezone(timezone.utc)+DAY
-    total = Stats()
+    total = Stats(request.high_kg_ch4_h)
     daily = {}
     with closing(sqlite3.connect(collector.database.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
         row = db.execute("""SELECT anchor,checked FROM shadow_schedule WHERE revision=? AND outlet=?""",
@@ -116,7 +155,7 @@ def report(collector, request):
             day = start+i*DAY
             first = max(1,-((anchor-day)//step))
             last = (min(checked,day+DAY-timedelta(microseconds=1))-anchor)//step
-            stats = Stats()
+            stats = Stats(request.high_kg_ch4_h)
             stats.counts["due"] = max(0,last-first+1)
             total.counts["due"] += stats.counts["due"]
             daily[request.start+i*DAY] = stats
@@ -132,6 +171,7 @@ def report(collector, request):
                     continue
                 for stats in (daily[target.astimezone(LOCAL).date()],total):
                     stats.counts["unissued_observed"] += 1
+                    stats.observe(rate)
                     stats.unissued_peak = max(rate,stats.unissued_peak or 0.)
         for t,issued,forecast,status,result in trials(db,request.revision,group,start,end):
             target = datetime.fromisoformat(t)
@@ -153,7 +193,11 @@ def report(collector, request):
                 status="pending"
             errors = None
             if status=="scored":
-                status,errors = compare(json.loads(forecast),outcome["kg_ch4_h"])
+                payload = json.loads(forecast)
+                status,errors = compare(payload,outcome["kg_ch4_h"])
+                if status == "scored":
+                    for stats in (day,total):
+                        stats.observe(outcome["kg_ch4_h"],payload["estimates"],lead>=request.min_lead_s)
             for stats in (day,total):
                 stats.add(lead,status,errors,request.min_lead_s)
     return dict(schema="shadow-period-v1",site=reg.site,synthetic=reg.synthetic,

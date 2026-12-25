@@ -3,6 +3,10 @@ import {computed,ref,watch} from 'vue'
 import {api} from '../../api'
 
 type Stats={
+  unissued_observed:number;unissued_peak_kg_ch4_h:number|null
+  high:null|{observed_high:number;unissued_high:number;unknown:number;paired_high:number;
+    methods:Record<string,{hit:number;below:number;late:number;unavailable:number;
+      paired_hit:number;paired_false_positive:number;false_positive:number;true_negative:number}>}
   due:number;issued:number;timely:number;off_grid:number;unissued:number;pending:number
   scored:number;missing:number;invalid:number;paired:number;eligible:number;incompatible:number
   mean_lead_s:number|null;min_lead_s:number|null
@@ -16,11 +20,12 @@ const panel=ref<HTMLDialogElement>()
 const data=ref<Report>(),error=ref(''),busy=ref(false)
 const today=()=>new Date(Date.parse(props.checked)+8*3600000).toISOString().slice(0,10)
 const start=ref(''),end=ref(''),lead=ref(0)
+const high=ref<number|''>('')
 const totals=computed(()=>data.value?.total)
 const ratio=(n:number,d:number)=>d?(n*100/d).toFixed(1)+'%':'—'
 const fmt=(x:number|null)=>x===null?'—':Number(x.toPrecision(5))
 const stamp=(s:string)=>new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
-watch([start,end,lead],()=>{data.value=undefined;error.value=''}, {flush:'sync'})
+watch([start,end,lead,high],()=>{data.value=undefined;error.value=''}, {flush:'sync'})
 function open(){
   end.value=today()
   start.value=new Date(Date.parse(end.value)-6*86400000).toISOString().slice(0,10)
@@ -36,10 +41,14 @@ async function load(){
     error.value='请选择连续 1 至 31 天，最低提前量为 0 至 86400 的整数秒。'
     return
   }
+  if(high.value!=='' && (!Number.isFinite(high.value)||high.value<=0)){
+    error.value='高值线应大于零，留空可跳过高值复核。'
+    return
+  }
   busy.value=true
   try{
     const r=await api.post<Report>('/virtual-plant/monitor/shadow-period',{
-      revision:props.revision,tag:props.tag,start:start.value,end:end.value,min_lead_s:lead.value})
+      revision:props.revision,tag:props.tag,start:start.value,end:end.value,min_lead_s:lead.value,high_kg_ch4_h:high.value===''?null:high.value})
     if(r.data.schema!=='shadow-period-v1')throw new Error()
     data.value=r.data
   }catch(e:any){
@@ -66,6 +75,7 @@ function save(){
         <label>起始日期<input type="date" v-model="start" :disabled="busy" required></label>
         <label>结束日期<input type="date" v-model="end" :disabled="busy" required></label>
         <label>最低提前量（秒）<input type="number" min="0" max="86400" v-model.number="lead" :disabled="busy" required></label>
+        <label>复核高值线（kg CH₄/h）<input type="number" step="any" min="0" placeholder="选填，非报警限值" v-model.number="high" :disabled="busy"></label>
         <button class="primary" :disabled="busy">{{busy?'统计中…':'生成报告'}}</button>
         <button type="button" v-if="data" @click="save">导出 JSON</button>
       </form>
@@ -79,6 +89,27 @@ function save(){
           <article>用于比较<b>{{totals.eligible}} 期</b>四法共同核对 {{totals.paired}} 期</article>
         </div>
         <p>首个计划目标 {{stamp(data.first_target)}}　·　统计截至 {{stamp(data.as_of)}}　·　未发 {{totals.unissued}}　计划外 {{totals.off_grid}}　版本不符 {{totals.incompatible}}</p>
+        <p>未发期中有核算记录 {{totals.unissued_observed}} 期 · 其中最高 {{fmt(totals.unissued_peak_kg_ch4_h)}} kg CH₄/h</p>
+        <section v-if="totals.high" class="risk">
+          <h3>高值复核　<small>核算值 ≥ {{high}} kg CH₄/h · 按期计数</small></h3>
+          <p>确认高值 {{totals.high.observed_high}} 期，其中未发 {{totals.high.unissued_high}} 期。另有 {{totals.high.unknown}} 期无法核对，不计入高低判断。</p>
+          <div class="scroll"><table>
+            <thead><tr><th>方法</th><th>及时命中</th><th>判断偏低</th><th>提前不足</th><th>方法缺席</th><th>误报</th></tr></thead>
+            <tbody><tr v-for="(m,key) in totals.high.methods" :key="key">
+              <td>{{names[key]}}</td><td>{{m.hit}} / {{totals.high.observed_high}}</td>
+              <td>{{m.below}}</td><td>{{m.late}}</td><td>{{m.unavailable}}</td><td>{{m.false_positive}}</td>
+            </tr></tbody>
+          </table></div>
+          <small>命中分母含未发期。误报仅统计提前量达标且核算值低于高值线的时段。连续高值逐期计数。</small>
+          <details><summary>四法同条件比较 · {{totals.eligible}} 期</summary>
+            <table><thead><tr><th>方法</th><th>高值命中率</th><th>低值误报率</th></tr></thead>
+              <tbody><tr v-for="(m,key) in totals.high.methods" :key="key"><td>{{names[key]}}</td>
+                <td>{{ratio(m.paired_hit,totals.high.paired_high)}}</td>
+                <td>{{ratio(m.paired_false_positive,totals.eligible-totals.high.paired_high)}}</td></tr></tbody>
+            </table>
+            <small>共同高值 {{totals.high.paired_high}} 期 · 共同低值 {{totals.eligible-totals.high.paired_high}} 期 · 无样本显示 —</small>
+          </details>
+        </section>
         <section>
           <h3>每日按期发出率</h3>
           <div class="bars">
@@ -108,6 +139,7 @@ function save(){
   </Teleport>
 </template>
 <style scoped>
+.risk{margin-bottom:12px;border-left:4px solid #278573}.risk table{white-space:nowrap}.risk small{line-height:1.7}
 .period-link{margin-top:12px}
 .period{background:#f5f4ef;color:#20323b;width:min(960px,94vw);max-width:none;max-height:92dvh;box-sizing:border-box;border:0;border-radius:24px;padding:24px;font-size:14px;font-variant-numeric:tabular-nums}
 .period::backdrop{background:#14232778;backdrop-filter:blur(5px)}
