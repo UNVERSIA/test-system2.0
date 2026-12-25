@@ -1,6 +1,6 @@
 # 寻清问碳单站离线版
 
-目标为 Windows x64、CPython 3.10，含构建好的网页和本平台的 33 个 wheel。需预装带 venv、ensurepip 的 Python，不含 Python 本体、浏览器、账号、现场数据或 TensorFlow。离线试点不配置外部助手。网页无需 Node。以下命令在 PowerShell 中执行。只监听本机，远程访问需另行配置现场网络与 HTTPS。
+目标为 Windows x64、CPython 3.10，含构建好的网页和本平台的依赖包（含可选 MQTT 接入所用的 Paho）。需预装带 venv、ensurepip 的 Python，不含 Python 本体、浏览器、账号、现场数据或 TensorFlow。离线试点不配置外部助手。网页无需 Node。以下命令在 PowerShell 中执行。只监听本机，远程访问需另行配置现场网络与 HTTPS。
 
 ## 安装
 

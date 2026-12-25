@@ -132,3 +132,7 @@ outlet-shadow-v1 增加可选 comparison，记录 trend-v1、alpha=0.3、samples
 ## 连续高值段
 
 shadow-period-v1 增加 rises（observed-rise-v1）。未设高值线返回 null。按当前台账、出口、固定计划周期合并有效预测核对和未发留存记录。相邻高值跨日连续计一段。缺报、无效、版本不符或时间断档均打断，查询边界不借用外部观测。前一计划期没有有效低值时不计入 eligible。仅以首期预测核对，后续命中不追补。各方法 hit、below、late、unavailable、unissued 之和等于 eligible。最短提前量是预测写入准备时间至首个高值采样的间隔，不能证明通知送达或物理升高前已预警。recent 按倒序最多 30 段，汇总不截断。
+
+## 单主题消息源
+
+独立订阅器的输入与限制见 [MQTT 接入说明](MQTT.md)。默认关闭，仍支持现有文件网关。

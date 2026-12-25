@@ -21,7 +21,7 @@ def package():
             if name not in tracked:
                 raise RuntimeError("Untracked runtime file: "+name)
             files[name]=ROOT/name
-    for doc in ("ACCESS","GATEWAY","RECOVERY","INSPECTION","STATION","PILOT_PLAN","PILOT","OFFLINE"):
+    for doc in ("ACCESS","GATEWAY","RECOVERY","INSPECTION","STATION","PILOT_PLAN","PILOT","MQTT","OFFLINE"):
         files[f"docs/{doc}.md"]=ROOT/f"docs/{doc}.md"
     files["station.py"]=Path(__file__).with_name("station_runtime.py")
     files["Demo.cmd"]=Path(__file__).with_name("Demo.cmd")

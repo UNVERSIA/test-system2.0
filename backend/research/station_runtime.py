@@ -67,7 +67,7 @@ def main():
             "--find-links",str(ROOT/"wheels"),"-r","station-win310.lock")
         run("-m","pip","check")
         run("-c","import sys;sys.path.insert(0,'.');from app.release import verify;"
-            "import fastapi,uvicorn,pandas,openpyxl,sklearn.ensemble,requests;"
+            "import paho.mqtt.client,fastapi,uvicorn,pandas,openpyxl,sklearn.ensemble,requests;"
             "print('Station verified:',verify()[0])")
         ready.write_text(digest(ROOT/"bundle.json"),"ascii")
         print("Installed",release)
