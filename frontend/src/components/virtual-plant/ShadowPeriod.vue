@@ -13,7 +13,11 @@ type Stats={
   mean_lead_s:number|null;min_lead_s:number|null
   metrics:Record<string,{mae:number;rmse:number;bias:number}>
 }
-type Rises={runs:number;eligible:number;left_unknown:number;right_unknown:number;
+type Rises={
+  paired?:{n:number;rises:number;warmup:number;disagreements:number
+    methods:Record<string,{hit:number;false_positive:number}>
+    recent:{target:string;lead_s:number;hybrid:number;adaptive:number;actual:number;high:boolean;weight:number;informative:number}[]}
+  runs:number;eligible:number;left_unknown:number;right_unknown:number;
   methods:Record<string,{hit:number;below:number;late:number;unavailable:number;unissued:number;min_hit_lead_s:number|null}>;
   recent:Array<{start:string;end:string;samples:number;peak:number;left_unknown:boolean;right_unknown:boolean;outcomes:Record<string,string>}>}
 const outcome:Record<string,string>={hit:'命中',below:'偏低',unissued:'未发',late:'提前不足',unavailable:'方法缺席'}
@@ -21,12 +25,13 @@ const riseMethod=ref('hybrid')
 type Report={rises?:Rises|null;schema:string;site:string;location:string;synthetic:boolean;cadence_s:number;
   first_target:string;as_of:string;total:Stats;days:Array<Stats & {date:string}>}
 const props=defineProps<{tag:string;revision:string;checked:string}>()
-const names:Record<string,string>={ses:'指数平滑',hybrid:'森林与持平组合',persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
+const names:Record<string,string>={adaptive:'自适应趋势（试验）',ses:'指数平滑',hybrid:'森林与持平组合',persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
 const panel=ref<HTMLDialogElement>()
 const data=ref<Report>(),error=ref(''),busy=ref(false)
 const today=()=>new Date(Date.parse(props.checked)+8*3600000).toISOString().slice(0,10)
 const start=ref(''),end=ref(''),lead=ref(0)
 const high=ref<number|''>('')
+const paired=computed(()=>data.value?.rises?.paired)
 const totals=computed(()=>data.value?.total)
 const ratio=(n:number,d:number)=>d?(n*100/d).toFixed(1)+'%':'—'
 const fmt=(x:number|null)=>x===null?'—':Number(x.toPrecision(5))
@@ -109,6 +114,32 @@ function save(){
               </tr></tbody>
             </table></div>
             <p>提前量截至首次高值采样，实际升高时间未知。旧记录没有新版方法时计入方法缺席。</p>
+            <section v-if="paired" class="pairs" data-testid="rise-pairs">
+              <h4>同一时刻对照 · {{paired.n}} 期</h4>
+              <p v-if="!paired.n">缺少两种方法都及时发出且前一期为有效低值的记录。旧预测不补算。</p>
+              <template v-else>
+                <p>两种方法均达到提前量要求。自适应趋势根据近期增量学习，样本不足时沿用上次读数，共 {{paired.warmup}} 期。</p>
+                <div class="pair-grid">
+                  <article v-for="(m,key) in paired.methods" :key="key">
+                    <strong>{{names[key]}}</strong>
+                    <span>首次命中 {{paired.rises?m.hit+' / '+paired.rises:'—'}}</span>
+                    <meter v-if="paired.rises" :max="paired.rises" :value="m.hit" :aria-label="names[key]+'首次命中'"></meter>
+                    <small>持续低值误报 {{paired.n>paired.rises?m.false_positive+' / '+(paired.n-paired.rises):'—'}}</small>
+                  </article>
+                </div>
+                <details v-if="paired.disagreements">
+                  <summary>判断不同 {{paired.disagreements}} 期 · 最近 {{paired.recent.length}} 期</summary>
+                  <p>预测与核算值单位均为 kg CH₄/h。少于 8 个有效变化样本时不拟合权重。</p>
+                  <div class="scroll"><table>
+                    <thead><tr><th>目标时间</th><th>提前秒数</th><th>森林与持平组合</th><th>自适应趋势</th><th>趋势权重</th><th>核算值</th></tr></thead>
+                    <tbody><tr v-for="r in paired.recent" :key="r.target">
+                      <td>{{stamp(r.target)}}</td><td>{{fmt(r.lead_s)}}</td><td>{{fmt(r.hybrid)}}</td><td>{{fmt(r.adaptive)}}</td>
+                      <td>{{r.informative<8?'样本不足 · '+r.informative+'/8':fmt(r.weight)}}</td><td>{{fmt(r.actual)}} · {{r.high?'升高':'仍低'}}</td>
+                    </tr></tbody>
+                  </table></div>
+                </details>
+              </template>
+            </section>
             <label>最近 {{data.rises.recent.length}} 段　
               <select v-model="riseMethod"><option v-for="(_,key) in data.rises.methods" :key="key" :value="key">{{names[key]}}</option></select>
             </label>
@@ -208,4 +239,13 @@ th:first-child,td:first-child{text-align:left}
 summary{margin-top:12px;color:#17685e}
 .scroll{max-height:200px;overflow:auto}
 @media(max-width:700px){.cards{display:grid;grid-template-columns:1fr 1fr}.period{padding:14px}.period input{width:140px}th,td{padding:4px}}
+.pairs{background:#f1f5f3;margin:12px 0}
+.pairs h4{margin:0}
+.pair-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair-grid article{display:grid;gap:6px;min-width:0}
+.pair-grid strong{color:#17685e;font-size:14px}
+.pair-grid span{font-size:17px;font-weight:600}
+.pair-grid meter{width:100%;height:12px}
+.pairs table{min-width:660px;background:white}
+@media(max-width:540px){.pair-grid{grid-template-columns:1fr}.pairs{padding:10px}}
 </style>

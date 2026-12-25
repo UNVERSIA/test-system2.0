@@ -203,3 +203,35 @@ def test_rise_detail_limit():
     for i in range(100):
         audit.add(NOW+timedelta(seconds=i),float(i%2))
     assert audit.report()["eligible"]==50 and len(audit.report()["recent"])==30
+
+
+def test_matched_onsets_only_follow_low_and_preserve_legacy():
+    from app.data_ingestion.rise import RiseAudit
+    audit = RiseAudit(timedelta(seconds=1), 2., 10, ("hybrid","adaptive"))
+    legacy = dict(estimates={"persistence":1.},comparison=dict(version="trend-v1",
+                  ses=1.,source="persistence"))
+    pair = dict(**legacy,slope=dict(version="adaptive-slope-v1",estimate=2.,informative=10,weight=.5))
+    for i,value in [(0,1),(1,1),(2,2),(3,3),(4,1),(5,2),(6,1),(7,2),(8,1),(10,2)]:
+        audit.add(NOW+timedelta(seconds=i),value,legacy if i==5 else pair,9 if i==7 else 10)
+    r = audit.report()
+    assert r["eligible"]==3 and r["left_unknown"]==1
+    a = r["methods"]["adaptive"]
+    assert (a["hit"],a["late"],a["unavailable"])==(1,1,1)
+    p = r["paired"]
+    assert (p["n"],p["rises"],p["disagreements"])==(2,1,2)
+    assert p["methods"]["adaptive"]==dict(hit=1,false_positive=1)
+    assert p["methods"]["hybrid"]==dict(hit=0,false_positive=0)
+    assert [item["high"] for item in p["recent"]]==[True,False]
+
+
+def test_adaptive_slope_ignores_pre_gap_data_and_clips():
+    from app.data_ingestion.shadow import adaptive_slope
+    x = [10., 1., 100., 1.]
+    train = [(None,x,10.5)]*8
+    assert adaptive_slope(train,x,12)["estimate"]==10.5
+    assert adaptive_slope(train,x,11)["weight"]==0
+    assert adaptive_slope(train,x,4)["samples"]==0
+    assert adaptive_slope([(None,x,15.)]*60,x,64)["samples"]==48
+    assert adaptive_slope([(None,x,15.)]*60,x,64)["weight"]==1
+    assert adaptive_slope([(None,x,1.)]*8,x,12)["weight"]==0
+    assert adaptive_slope(train,[.1,-2.,-2.,-2.],12)["estimate"]==0

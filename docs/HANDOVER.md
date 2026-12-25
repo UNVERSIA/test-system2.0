@@ -202,3 +202,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 三维异常巡检与事件对照
 
 操作见 GATEWAY.md，按台账顺序遍历待核查位号，事件时间仅精确匹配。测点绑定到工艺单元，尚无实测坐标。按 GATEWAY.md 设置 WATER_GATEWAY_DIR，用开发模式执行 gateway.spec.ts，勿将新建空目录设为正式 WATER_DATA_DIR。复测 390 像素模拟宽度和桌面端，仍需真机与授权台账验证。
+
+## 自适应趋势与首次升高对照
+
+自适应趋势和同一时刻对照口径见 GATEWAY.md。shadow.py 写入 slope，rise.py 只读已保存预测，ShadowPeriod.vue 展示同一时刻对照。使用 backend/tests/shadow_week.py 和 gateway.spec.ts 的一周合成用例复现。下一步需以独立时段评估断流后的冷启动，不可按现有七天结果调参后再以同一周宣称提升。无现场验证。

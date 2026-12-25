@@ -9,6 +9,9 @@ class RiseAudit:
         self.min_lead = min_lead
         self.previous = None
         self.current = None
+        self.disagreements = deque(maxlen=30)
+        self.paired = dict(disagreements=0, n=0, rises=0, warmup=0, methods={
+            k:dict(hit=0, false_positive=0) for k in ("hybrid","adaptive")})
         self.recent = deque(maxlen=30)
         self.runs = self.unknown = self.closed = 0
         self.methods = {name:dict(hit=0, below=0, late=0, unavailable=0, unissued=0,
@@ -21,6 +24,30 @@ class RiseAudit:
         self.previous = target
         if not adjacent:
             self.current = None
+        # Compare only transitions from an observed low. Exclude gaps,
+        # recoveries, continued highs, late forecasts and pre-upgrade rows.
+        estimates = {}
+        if adjacent and self.current is None and payload:
+            estimates = dict(payload["estimates"])
+            side = payload.get("comparison")
+            if side and side.get("version") == "trend-v1":
+                estimates.update(ses=side["ses"], hybrid=estimates[side["source"]])
+            slope = payload.get("slope")
+            if slope and slope.get("version") == "adaptive-slope-v1":
+                estimates["adaptive"] = slope["estimate"]
+                if "hybrid" in estimates and lead >= self.min_lead:
+                    high = actual >= self.threshold
+                    self.paired["n"] += 1
+                    self.paired["rises"] += int(high)
+                    self.paired["warmup"] += int(slope["informative"] < 8)
+                    if (estimates["adaptive"] >= self.threshold) != (estimates["hybrid"] >= self.threshold):
+                        self.paired["disagreements"] += 1
+                        self.disagreements.append(dict(target=target.isoformat(), lead_s=lead,
+                            hybrid=estimates["hybrid"], adaptive=estimates["adaptive"],
+                            actual=actual, high=high, weight=slope["weight"], informative=slope["informative"]))
+                    for name, counts in self.paired["methods"].items():
+                        if estimates[name] >= self.threshold:
+                            counts["hit" if high else "false_positive"] += 1
         if actual < self.threshold:
             if self.current is not None:
                 self.current["right_unknown"] = False
@@ -32,10 +59,6 @@ class RiseAudit:
             self.unknown += int(not adjacent)
             outcomes = {}
             if adjacent:
-                estimates = dict(payload["estimates"]) if payload else {}
-                side = payload.get("comparison") if payload else None
-                if side and side.get("version") == "trend-v1":
-                    estimates.update(ses=side["ses"], hybrid=estimates[side["source"]])
                 for name, counts in self.methods.items():
                     if payload is None:
                         state = "unissued"
@@ -63,4 +86,4 @@ class RiseAudit:
             return None
         return dict(protocol="observed-rise-v1", runs=self.runs, eligible=self.runs-self.unknown,
                     left_unknown=self.unknown, right_unknown=self.runs-self.closed,
-                    methods=self.methods, recent=list(reversed(self.recent)))
+                    paired=dict(**self.paired, recent=list(reversed(self.disagreements))), methods=self.methods, recent=list(reversed(self.recent)))

@@ -213,7 +213,7 @@ def report(collector, request):
             stats.counts["due"] = max(0,last-first+1)
             total.counts["due"] += stats.counts["due"]
             daily[request.start+i*DAY] = stats
-        rises = RiseAudit(step,request.high_kg_ch4_h,request.min_lead_s,(*METHODS,"ses","hybrid"))
+        rises = RiseAudit(step,request.high_kg_ch4_h,request.min_lead_s,(*METHODS,"ses","hybrid","adaptive"))
         args = (db,request.revision,group,start,end)
         for t,issued,forecast,status,result in merge(trials(*args),unissued(*args,checked),key=lambda r:r[0]):
             target = datetime.fromisoformat(t)

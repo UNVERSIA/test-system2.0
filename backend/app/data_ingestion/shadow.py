@@ -87,6 +87,31 @@ def settle(db, key, reg, now, snapshot, *, defer_missing=False):
     retain_unissued(db,key,enabled,points,snapshot,now)
 
 
+def adaptive_slope(train, x, length):
+    """Fit a bounded one-step trend by least absolute error on this continuous run."""
+    from statistics import median
+
+    # For nonzero slopes, |dy - w*s| = |s| * |dy/s - w|.
+    # The weighted median minimizes this objective. Restrict w to [0,1].
+    n = min(48, max(0, length-4))
+    pairs = []
+    for _, features, actual in train[len(train)-n:]:
+        slope = median(features[1:4])
+        if slope:
+            pairs.append(((actual-features[0])/slope, abs(slope)))
+    weight = 0.
+    if len(pairs) >= 8:
+        half = sum(scale for _, scale in pairs)/2
+        for ratio, scale in sorted(pairs):
+            half -= scale
+            if half <= 0:
+                weight = min(1., max(0., ratio))
+                break
+    delta = median(x[1:4])
+    return dict(version="adaptive-slope-v1", samples=n, informative=len(pairs),
+                weight=weight, delta=delta, estimate=max(0., x[0]+weight*delta))
+
+
 def forecast(frames, reg, step):
     metrics = {p.tag:p.metric for p in reg.points}
     window, train = [], []
@@ -115,6 +140,7 @@ def forecast(frames, reg, step):
     if len(train)>=30:
         estimates = {k:v[0] for k,v in backtest.predict(train, [(stamp+step,x,None)]).items()}
     return dict(protocol="outlet-shadow-v1", formula=gas.VERSION, origin=frames[-1]["stamp"],
+        slope=adaptive_slope(train,x,length),
         comparison=dict(version="trend-v1", alpha=.3, samples=length, ses=level,
                         source="residual_forest" if "residual_forest" in estimates else "persistence"),
         train_count=len(train), seed=backtest.SEED, estimates=estimates,
