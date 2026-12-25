@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,ref,onUnmounted} from "vue"
+import {computed,ref,onUnmounted,nextTick} from "vue"
 import ShiftReport from "./ShiftReport.vue"
 import BatchGas from "./BatchGas.vue"
 import OutletSync,{type OutletAudit} from "./OutletSync.vue"
@@ -62,8 +62,30 @@ function inspectTag(id:string){
 }
 const active=computed(()=>snapshot.value.points.find(p=>p.tag===tag.value))
 const needsReview=(p:Point)=>p.review||p.reason!=="good"
-const count=computed(()=>snapshot.value.points.filter(needsReview).length)
+const mapPanel=ref<HTMLElement>()
+const instrument=ref<HTMLElement>()
+function jump(panel?:HTMLElement){
+  panel?.scrollIntoView({block:"start"})
+  panel?.focus({preventScroll:true})
+}
+const reviewPoints=computed(()=>snapshot.value.points.filter(needsReview))
+const count=computed(()=>reviewPoints.value.length)
+const position=computed(()=>reviewPoints.value.findIndex(p=>p.tag===tag.value))
+async function visitIssue(step:number){
+  const n=count.value
+  if(!n)return
+  const i=position.value<0?(step>0?0:n-1):(position.value+n+step)%n
+  const target=reviewPoints.value[i]
+  if(target.tag!==tag.value)select(target)
+  await nextTick()
+  scene.value?.focusUnit()
+}
 const incident=computed(()=>snapshot.value.events?.find(e=>e.id===selectedEvent.value))
+const markedEvent=computed(()=>incident.value?.tag===tag.value?incident.value:undefined)
+const markedSample=computed(()=>{
+  const stamp=markedEvent.value?.evidence.timestamp
+  return stamp?series.value.find(r=>r.stamp===stamp):undefined
+})
 const group=computed(()=>snapshot.value.points.filter(p=>p.unit_id===active.value?.unit_id))
 function locate(id:string){
   const matches=snapshot.value.points.filter(p=>p.unit_id===id)
@@ -193,11 +215,20 @@ const series=computed(()=>{
           <LocalBrief v-if="brief" :key="snapshot.revision" :data="brief" :active="tag" @locate="inspectTag($event.tag)"/>
           <p v-else>缺少可复核的采集快照</p>
         </section>
-        <section v-else-if="mode==='map'" class="map-panel">
+        <section v-else-if="mode==='map'" class="map-panel" tabindex="-1" ref="mapPanel">
           <div class="toolbar">
             <span>示意布置 · 仅标注接入单元</span>
+            <button v-if="active" class="map-jump" @click="jump(instrument)">查看趋势 ↓</button>
             <button @click="scene?.resetView()">全厂</button>
             <button @click="scene?.focusUnit()">聚焦所选</button>
+          </div>
+          <div v-if="count && active" class="rounds" data-testid="issue-rounds">
+            <div aria-live="polite">
+              <small>{{position<0?'待核查 '+count+' 点':'核查 '+(position+1)+' / '+count}} · {{active.area}}</small>
+              <b>{{active.tag}} · {{labels[active.review?'review':active.reason]}}</b>
+            </div>
+            <button aria-label="上一个待核查测点" @click="visitIssue(-1)">‹</button>
+            <button @click="visitIssue(1)">{{position<0?'开始核查':count===1?'定位':'下一点'}} ›</button>
           </div>
           <div class="gateway-map">
             <VirtualPlantScene v-if="plant.config" ref="scene" :gateway="overlay" @locate="locate"/>
@@ -259,7 +290,8 @@ const series=computed(()=>{
             <p v-if="!visible.length">没有符合条件的测点</p>
           </div>
         </section>
-        <section v-if="active" class="instrument">
+        <section v-if="active" class="instrument" ref="instrument" tabindex="-1">
+          <button v-if="mode==='map'" class="map-jump" @click="jump(mapPanel)">↑ 返回厂区</button>
           <small>{{active.area}}　/　{{active.tag}}　·　{{active.name}}</small>
           <h2>{{num(active.value)}} <small>{{active.unit}}</small></h2>
           <p>采样 {{time(active.timestamp)}}　·　{{labels[active.reason]}}　{{active.quality}}</p>
@@ -273,12 +305,23 @@ const series=computed(()=>{
             <small>台账设定绝对变化 ≥ {{active.change_limit}} {{active.unit}} · 仅提示核查</small>
           </aside>
           <h3>近期采样　<small>本机缓存 · 最多 120 条</small></h3>
+          <div class="event-pin" v-if="markedEvent && mode==='map'">
+            <b>事件采样 · {{labels[markedEvent.state]}}</b>
+            <span>{{time(markedEvent.evidence.timestamp)}} · {{num(markedEvent.evidence.value)}} {{markedEvent.evidence.unit}}</span>
+            <small v-if="!markedEvent.evidence.timestamp">事件无采样时间</small>
+            <small v-else-if="snapshot.history.length && !markedSample">当前趋势未包含该次采样</small>
+            <button @click="mode='events'">返回事件</button>
+          </div>
           <svg v-if="series.length" viewBox="0 0 580 160" aria-label="测点采样趋势">
             <g fill="#325066" font-size="12" v-if="range.length">
               <text v-if="range[0]!==range[1]" x="6" y="22">{{num(range[1])}}</text>
               <text x="6" :y="range[0]===range[1]?82:137">{{num(range[0])}}</text>
             </g>
             <path d="M86 18H568M86 76H568M86 133H568" stroke="#dce7eb" fill="none"/>
+            <g v-if="mode==='map' && markedSample" aria-label="事件采样位置">
+              <line :x1="markedSample.x" :x2="markedSample.x" y1="12" y2="147" stroke="#b74d13" stroke-dasharray="4 3"/>
+              <rect :x="markedSample.x-7" :y="markedSample.y-7" width="14" height="14" rx="7" fill="none" stroke="#b74d13" stroke-width="2"/>
+            </g>
             <g v-for="(r,i) in series" :key="r.stamp">
               <line v-if="r.link" :x1="series[i-1].x" :x2="r.x" :y1="series[i-1].y" :y2="r.y" stroke="#00897d" stroke-width="2"/>
               <circle :cx="r.x" :cy="r.y" r="3.5" :fill="r.value===null?'#b94728':'#00897d'"><title>{{time(r.stamp)}} · {{num(r.value)}} {{active.unit}} · {{labels[r.reason]}}</title></circle>
@@ -429,4 +472,20 @@ const series=computed(()=>{
 }
 .gateway .mqtt-progress{margin:8px 16px;font-size:13px;line-height:1.6}
 .gateway .mqtt-progress strong{color:#ac490b}
+.gateway .map-jump{display:none}
+@media(max-width:800px){.gateway .map-jump{display:inline-flex}}
+.rounds,.event-pin{display:flex;align-items:center;gap:7px;padding:10px 12px;margin-top:10px;border-radius:14px;overflow-wrap:anywhere}
+.rounds{background:#113b42;color:white}
+.rounds div{flex:1;min-width:0}
+.rounds small,.rounds b{display:block;color:inherit;line-height:1.6}
+.gateway .rounds div small{color:#c5eae1!important;opacity:1}
+@media(max-width:800px){
+ .gateway .map-panel .toolbar{display:flex;justify-content:flex-start;gap:6px}
+ .gateway .map-panel .toolbar span{flex:0 0 100%}
+ .gateway .map-panel .toolbar button{flex:1;padding:9px 4px;white-space:nowrap}
+}
+.rounds button{min-height:40px;min-width:40px;white-space:nowrap;border:none;border-radius:24px;color:#123d43;background:#d5f9ec}
+.rounds button:first-of-type{font-size:20px;background:#27545c;color:white}
+.event-pin{background:#fff1e2;color:#803606;flex-wrap:wrap;font-size:13px}
+.event-pin button{margin-left:auto}
 </style>

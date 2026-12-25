@@ -198,3 +198,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 替代上一条的最新快照模式，升级与容量见 MQTT.md。mqtt_log.py 负责顺序缓存，monitor.py 在监测库持久化读取位置，shadow.py 在后续仍有积压时延后缺测判定。复测 test_mqtt_bridge.py、test_monitor.py、test_gateway_outlet.py、test_shadow.py、test_shadow_period.py。下一步用授权测试代理核对消息频率、连续覆盖与实际断流损失，无现场验证前不得宣称无损。
 
 站点版 c3c79dea32f1 已在 work/W11 全新安装。新增跨页预测复测，目标样本在第二页且首次读取晚于有效期时记为无效，不能算命中或直接判缺失。相关测试共 62 项通过。check_mqtt.py 两次本机 TLS 连接、station_check.py 三角色网页操作、含坏值与缺报的预检报告比对（6 项问题）和离线恢复通过。包 SHA-256 为 7d6c25595166c2b8a553e413235657e5a2b8837383656580735fa152254c1792。
+
+## 三维异常巡检与事件对照
+
+操作见 GATEWAY.md，按台账顺序遍历待核查位号，事件时间仅精确匹配。测点绑定到工艺单元，尚无实测坐标。按 GATEWAY.md 设置 WATER_GATEWAY_DIR，用开发模式执行 gateway.spec.ts，勿将新建空目录设为正式 WATER_DATA_DIR。复测 390 像素模拟宽度和桌面端，仍需真机与授权台账验证。

@@ -9,7 +9,7 @@
 |[CesiumJS](https://cesium.com/platform/cesiumjs/)|跨厂、管网或流域确有地理坐标和分层地形需求时单独引入地图入口。|
 |[Unity Web](https://docs.unity3d.com/6000.0/Documentation/Manual/webgl-browsercompatibility.html)|精细拆装、培训或 VR 有需求时独立原型验证。现有网页交互已覆盖巡检操作，不迁移主系统。|
 |[UE 像素流送](https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-in-unreal-engine)|有独立展厅、渲染服务器和网络预算时再评估。首站离线包保留本地浏览器渲染。|
-|[OPC UA](https://reference.opcfoundation.org/specs/OPC-10000-1/5.3) 与 [MQTT](https://mqtt.org/faq/)|按厂方已开放的协议选一种。计划在采集侧只读订阅，经台账映射保留源时间、质量码和单位，原子替换快照。先验证断连、乱序、重复、过期和重启。尚未连接现场协议服务器。|
+|[OPC UA](https://reference.opcfoundation.org/specs/OPC-10000-1/5.3) 与 [MQTT](https://mqtt.org/faq/)|按厂方已开放的协议选一种。已实现 MQTT 只读订阅和本地顺序缓存，见 MQTT.md。OPC UA 待现场协议确认。尚未连接现场协议服务器。|
 |时序库、Redis、关系库|当前单站沿用 SQLite。按日增量、写入延迟、并发读和恢复时间实测后再决定是否迁移。缓存不可代替可审计的原始记录。|
 
-下一步按资产编号打通异常测点、三维定位和最近趋势。合成数据只能演练，不可据此发控制指令。
+三维定位按台账的 unit_id 找到工艺单元，以 tag 区分同单元仪表。当前场景没有厂方测绘坐标，不能据此确认传感器的具体安装位置。合成数据只能演练，不可据此发控制指令。
