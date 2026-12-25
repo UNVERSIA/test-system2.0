@@ -206,3 +206,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 自适应趋势与首次升高对照
 
 自适应趋势和同一时刻对照口径见 GATEWAY.md。shadow.py 写入 slope，rise.py 只读已保存预测，ShadowPeriod.vue 展示同一时刻对照。使用 backend/tests/shadow_week.py 和 gateway.spec.ts 的一周合成用例复现。下一步需以独立时段评估断流后的冷启动，不可按现有七天结果调参后再以同一周宣称提升。无现场验证。
+
+## 冷启动复验与预测覆盖
+
+见 GATEWAY.md、research/model_selection.md 及 research/flux_restart.json。shadow.window_status 与试预测入口共用四期规则。rise.py 统计查询内部恢复段，不能推定通信故障。执行 test_restart.py 和 gateway.spec.ts 的一周合成用例复核。公开表面通量仅供探索，下一步需要独立排口验证，数据缺席期间继续提升三维现场巡检。

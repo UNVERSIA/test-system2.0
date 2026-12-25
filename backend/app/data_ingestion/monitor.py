@@ -11,7 +11,7 @@ import os
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import timedelta, datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -383,7 +383,9 @@ class Collector:
                         result["outlet"] = audit(db, key, reg, outlet, result["points"], checked)
                         if outlet.shadow_cadence_s:
                             result["outlet"]["shadow"] = dict(shadow.summary(db,key,reg,outlet),
-                                                              failed=self.shadow_failed)
+                                window=shadow.window_status(result["outlet"]["history"],
+                                    timedelta(seconds=outlet.shadow_cadence_s)),
+                                failed=self.shadow_failed)
                     history = db.execute("""SELECT stamp,value,reason,quality,first_seen FROM readings
                         WHERE revision=? AND tag=? AND stamp<=? ORDER BY stamp DESC LIMIT 120""",
                         (key, selected, rows[selected][0] if selected in rows else now.isoformat()))

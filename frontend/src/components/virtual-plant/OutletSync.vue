@@ -14,7 +14,7 @@ const reasons:Record<string,string>={
   warmup:'启动时历史不足',gap:'缓存中缺少采样',invalid_input:'四表数据不完整或无效',
   late:'目标到时数据尚未齐全',outside_cache:'超出缓存范围',unknown:'原因未确定'
 }
-type Shadow={coverage:Coverage|null;cadence_s:number;trials:Trial[];scored:number;paired:number;paired_mae:Record<string,number>;failed:boolean}
+type Shadow={window?:{samples:number;required:number;reason:string};coverage:Coverage|null;cadence_s:number;trials:Trial[];scored:number;paired:number;paired_mae:Record<string,number>;failed:boolean}
 const methods:Record<string,string>={persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
 const states:Record<string,string>={pending:'等待核对',scored:'已核对',missing:'目标缺报',invalid:'目标无效'}
 export type OutletAudit={shadow?:Shadow;location:string;unit_id:string;confirmed:boolean;formula:string
@@ -70,6 +70,11 @@ function save(){
       <ShadowPeriod v-if="revision && checked && (!identity || identity.role==='admin')" :revision="revision"
         :tag="audit.inputs[0].tag" :checked="checked"/>
       <p v-if="audit.shadow.failed" class="stop">最近一次后台计算异常，请核对运行环境。</p>
+      <p v-if="audit.shadow.window" data-testid="input-window">
+        缓存末端连续有效 {{audit.shadow.window.samples}} / {{audit.shadow.window.required}} 期 ·
+        <template v-if="audit.shadow.window.reason==='complete'">输入窗口已齐，是否发出请查预测记录</template>
+        <template v-else>{{reasons[audit.shadow.window.reason]}}，还需 {{audit.shadow.window.required-audit.shadow.window.samples}} 期连续有效采样</template>
+      </p>
       <details v-if="coverage" class="coverage" data-testid="coverage">
         <summary>按期发出 {{coverage.issued}} / {{coverage.due}}　{{coverage.due?(100*coverage.issued/coverage.due).toFixed(1)+'%':'等待首期'}}</summary>
         <p>首个目标 {{stamp(coverage.first_target)}}<br>统计截至 {{stamp(coverage.checked)}}</p>

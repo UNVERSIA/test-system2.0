@@ -112,7 +112,27 @@ def adaptive_slope(train, x, length):
                 weight=weight, delta=delta, estimate=max(0., x[0]+weight*delta))
 
 
+def window_status(frames, step):
+    """Describe only the input window, independently of whether a trial was issued."""
+    count = 0
+    expected = None
+    reason = "warmup"
+    for frame in reversed(frames[-4:]):
+        stamp = datetime.fromisoformat(frame["stamp"])
+        if expected is not None and stamp != expected:
+            reason = "gap"
+            break
+        if frame["issues"]:
+            reason = "invalid_input"
+            break
+        count += 1
+        expected = stamp-step
+    return dict(samples=count, required=4, reason="complete" if count==4 else reason)
+
+
 def forecast(frames, reg, step):
+    if window_status(frames, step)["reason"] != "complete":
+        return None
     metrics = {p.tag:p.metric for p in reg.points}
     window, train = [], []
     level, length = 0., 0
@@ -133,8 +153,6 @@ def forecast(frames, reg, step):
             window.pop(0)
         window.append(dict(timestamp=stamp,kg_ch4_h=frame["kg_ch4_h"],
             inputs={metrics[t]:v["value"] for t,v in frame["sources"].items()}))
-    if len(window)<4:
-        return None
     x = backtest.features(window)
     estimates = {"persistence":x[0], "rolling_mean":x[4]}
     if len(train)>=30:

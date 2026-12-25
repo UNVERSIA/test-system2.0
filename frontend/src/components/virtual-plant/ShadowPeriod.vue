@@ -14,6 +14,9 @@ type Stats={
   metrics:Record<string,{mae:number;rmse:number;bias:number}>
 }
 type Rises={
+  restart?:{gaps:number;high_on_return:number;low_origins:number;rises:number;unissued:number;late:number;timely:number
+    recent:{returned:string;gap_steps:number;high_on_return:boolean
+      first_rises:{target:string;history:number;status:string;actual:number;lead_s:number|null}[]}[]}
   paired?:{n:number;rises:number;warmup:number;disagreements:number
     methods:Record<string,{hit:number;false_positive:number}>
     recent:{target:string;lead_s:number;hybrid:number;adaptive:number;actual:number;high:boolean;weight:number;informative:number}[]}
@@ -31,6 +34,7 @@ const data=ref<Report>(),error=ref(''),busy=ref(false)
 const today=()=>new Date(Date.parse(props.checked)+8*3600000).toISOString().slice(0,10)
 const start=ref(''),end=ref(''),lead=ref(0)
 const high=ref<number|''>('')
+const restart=computed(()=>data.value?.rises?.restart)
 const paired=computed(()=>data.value?.rises?.paired)
 const totals=computed(()=>data.value?.total)
 const ratio=(n:number,d:number)=>d?(n*100/d).toFixed(1)+'%':'—'
@@ -114,6 +118,20 @@ function save(){
               </tr></tbody>
             </table></div>
             <p>提前量截至首次高值采样，实际升高时间未知。旧记录没有新版方法时计入方法缺席。</p>
+            <details v-if="restart?.gaps" data-testid="restart-audit">
+              <summary>断档恢复 {{restart.gaps}} 次 · 恢复初期升高 {{restart.rises}} 次 · 未发预测 {{restart.unissued}} 次</summary>
+              <p>恢复首期已高 {{restart.high_on_return}} 次，起点未知。恢复后仅有 1 至 3 期连续记录且前值低于复核线的目标共 {{restart.low_origins}} 期。升高时及时发出 {{restart.timely}} 次，提前不足 {{restart.late}} 次。及时发出仅表示有预测可查。</p>
+              <p>按有效核算记录判断断档，可能涉及缺测、无效或不兼容记录。只列最近 {{restart.recent.length}} 次恢复。</p>
+              <div class="scroll"><table>
+                <thead><tr><th>恢复时间</th><th>间断期数</th><th>恢复首期</th><th>初期升高与预测覆盖</th></tr></thead>
+                <tbody><tr v-for="r in restart.recent" :key="r.returned">
+                  <td>{{stamp(r.returned)}}</td><td>{{r.gap_steps}}</td><td>{{r.high_on_return?'已高':'低于复核线'}}</td>
+                  <td><span v-if="!r.first_rises.length">未观察到</span>
+                    <div v-for="a in r.first_rises" :key="a.target">{{stamp(a.target)}} · 此前连续 {{a.history}} 期 · {{a.status==='timely'?'及时发出':a.status==='late'?'提前不足':'未发'}}</div>
+                  </td>
+                </tr></tbody>
+              </table></div>
+            </details>
             <section v-if="paired" class="pairs" data-testid="rise-pairs">
               <h4>同一时刻对照 · {{paired.n}} 期</h4>
               <p v-if="!paired.n">缺少两种方法都及时发出且前一期为有效低值的记录。旧预测不补算。</p>

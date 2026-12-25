@@ -1,0 +1,74 @@
+{
+  "source": "https://doi.org/10.17632/s6jmnhmyzf.1",
+  "sha256": "611f7c6fefdbbb5f8d472da5ba27bb5e0b2d24dd834e191bf008c840619bdfab",
+  "unit": "umol.m2s",
+  "protocol": "post-gap-v1",
+  "sites": {
+    "Site A": {
+      "calibration_end": "2018-07-25T04:45:00+00:00",
+      "line": 2.41849,
+      "cases": 15,
+      "gaps": 5,
+      "rises": 2,
+      "stayed_low": 12,
+      "by_history": [
+        5,
+        5,
+        5
+      ],
+      "metrics": {
+        "persistence": {
+          "mae": 0.8869178666666666,
+          "hits": 0,
+          "missed": 2,
+          "false_positive": 0
+        },
+        "damped": {
+          "mae": 0.9897884333333333,
+          "hits": 0,
+          "missed": 2,
+          "false_positive": 0
+        },
+        "neighbors": {
+          "mae": 0.7262739333333333,
+          "hits": 0,
+          "missed": 2,
+          "false_positive": 0
+        }
+      }
+    },
+    "Site B": {
+      "calibration_end": "2017-11-21T00:15:00+00:00",
+      "line": 0.30604,
+      "cases": 27,
+      "gaps": 9,
+      "rises": 5,
+      "stayed_low": 15,
+      "by_history": [
+        9,
+        9,
+        9
+      ],
+      "metrics": {
+        "persistence": {
+          "mae": 0.018257185185185192,
+          "hits": 0,
+          "missed": 5,
+          "false_positive": 0
+        },
+        "damped": {
+          "mae": 0.019900064814814825,
+          "hits": 1,
+          "missed": 4,
+          "false_positive": 0
+        },
+        "neighbors": {
+          "mae": 0.017137740740740745,
+          "hits": 0,
+          "missed": 5,
+          "false_positive": 0
+        }
+      }
+    }
+  }
+}

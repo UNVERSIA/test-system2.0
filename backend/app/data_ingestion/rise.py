@@ -8,6 +8,10 @@ class RiseAudit:
         self.threshold = threshold
         self.min_lead = min_lead
         self.previous = None
+        self.recovery_count = None
+        self.restart = dict(gaps=0, high_on_return=0, low_origins=0, rises=0,
+                            unissued=0, late=0, timely=0)
+        self.recoveries = deque(maxlen=20)
         self.current = None
         self.disagreements = deque(maxlen=30)
         self.paired = dict(disagreements=0, n=0, rises=0, warmup=0, methods={
@@ -21,6 +25,26 @@ class RiseAudit:
         if self.threshold is None:
             return
         adjacent = self.previous is not None and target-self.previous == self.step
+        # Never infer a break at the query boundary. The first value after
+        # an internal gap cannot establish the direction of the transition.
+        if self.previous is not None and not adjacent:
+            gap_steps = (target-self.previous)//self.step-1
+            self.recovery_count = 0
+            self.restart["gaps"] += 1
+            self.restart["high_on_return"] += int(actual >= self.threshold)
+            self.recoveries.append(dict(returned=target.isoformat(), gap_steps=gap_steps,
+                high_on_return=actual>=self.threshold, first_rises=[]))
+        if self.recovery_count is not None:
+            n = self.recovery_count
+            if 1 <= n <= 3 and self.current is None:
+                self.restart["low_origins"] += 1
+                if actual >= self.threshold:
+                    state = "unissued" if payload is None else "late" if lead < self.min_lead else "timely"
+                    self.restart["rises"] += 1
+                    self.restart[state] += 1
+                    self.recoveries[-1]["first_rises"].append(dict(target=target.isoformat(),
+                        history=n, status=state, actual=actual, lead_s=lead))
+            self.recovery_count = n+1 if n<3 else None
         self.previous = target
         if not adjacent:
             self.current = None
@@ -84,6 +108,7 @@ class RiseAudit:
     def report(self):
         if self.threshold is None:
             return None
-        return dict(protocol="observed-rise-v1", runs=self.runs, eligible=self.runs-self.unknown,
+        return dict(restart=dict(**self.restart,recent=list(reversed(self.recoveries))),
+                    protocol="observed-rise-v1", runs=self.runs, eligible=self.runs-self.unknown,
                     left_unknown=self.unknown, right_unknown=self.runs-self.closed,
                     paired=dict(**self.paired, recent=list(reversed(self.disagreements))), methods=self.methods, recent=list(reversed(self.recent)))
