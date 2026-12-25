@@ -162,3 +162,44 @@ def test_trend_reset_after_bad_or_gap(tmp_path):
     for r in row["inputs"][1:]:
         expected = .7*expected+.3*r["rate"]
     assert row["comparison"]["ses"] == pytest.approx(expected)
+
+
+def test_rises_across_midnight_and_gaps():
+    from app.data_ingestion.rise import RiseAudit
+    audit = RiseAudit(timedelta(minutes=1), 2., 30, ("persistence","hybrid","ses"))
+    payload = dict(estimates=dict(persistence=1.),comparison=dict(version="trend-v1",
+                   ses=2.,source="persistence"))
+    for i,value in [(0,2.),(1,1.),(2,2.),(3,5.),(5,3.),(6,1.),(7,2.),(8,1.),(9,2.)]:
+        t = NOW+timedelta(hours=16,minutes=i-2)
+        if i==7:
+            audit.add(t,value)
+        else:
+            audit.add(t,value,payload,29 if i==9 else 30)
+    r = audit.report()
+    assert (r["runs"],r["eligible"],r["left_unknown"],r["right_unknown"]) == (5,3,2,2)
+    assert r["methods"]["ses"] == dict(hit=1,below=0,late=1,unissued=1,unavailable=0,min_hit_lead_s=30)
+    assert r["methods"]["hybrid"]["below"]==1
+    assert r["recent"][3]["samples"]==2 and r["recent"][3]["peak"]==5.
+    assert r["recent"][3]["right_unknown"]
+
+
+def test_rises_merge_ledger_and_trials(tmp_path):
+    gw = trial(tmp_path)
+    sample(gw,241,(240,)*4,pressure=120000)
+    sample(gw,301,(300,)*4,pressure=120000)
+    sample(gw,361,(360,)*4)
+    sample(gw,421,(420,)*4,pressure=120000)
+    r = period.report(gw,query(gw,high_kg_ch4_h=1.5))["rises"]
+    assert r["eligible"]==2 and r["runs"]==2
+    assert r["methods"]["persistence"]["unissued"]==1
+    assert r["methods"]["hybrid"]["below"]==1
+    assert r["recent"][1]["samples"]==2
+    assert period.report(gw,query(gw))["rises"] is None
+
+
+def test_rise_detail_limit():
+    from app.data_ingestion.rise import RiseAudit
+    audit = RiseAudit(timedelta(seconds=1), 1., 0, ("ses",))
+    for i in range(100):
+        audit.add(NOW+timedelta(seconds=i),float(i%2))
+    assert audit.report()["eligible"]==50 and len(audit.report()["recent"])==30

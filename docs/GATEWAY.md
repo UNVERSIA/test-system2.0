@@ -128,3 +128,7 @@ shadow-period-v1 接受可选正数 high_kg_ch4_h。核算值与预测值均按�
 ## 试预测趋势对照
 
 outlet-shadow-v1 增加可选 comparison，记录 trend-v1、alpha=0.3、samples、ses、source。按同出口同台账最近最多 512 个采样时刻内的连续有效段重算，首点初始化，之后新值权重 0.3、原平滑值权重 0.7。缺测、无效及非固定步长会重置。沿用四帧起报条件。组合借用同一次预测中已发出的 residual_forest，否则使用 persistence。若整个预测任务失败则仍记未发。shadow-period-v1 的 total.trend 与 days[].trend 单独汇总新版及时且有效的预测，历史无对照标记的记录不补算。高值命中分母为该子集的高值期数，未配置高值线时命中及误报为 null。原四法 paired、eligible 及高值复核口径不变。
+
+## 连续高值段
+
+shadow-period-v1 增加 rises（observed-rise-v1）。未设高值线返回 null。按当前台账、出口、固定计划周期合并有效预测核对和未发留存记录。相邻高值跨日连续计一段。缺报、无效、版本不符或时间断档均打断，查询边界不借用外部观测。前一计划期没有有效低值时不计入 eligible。仅以首期预测核对，后续命中不追补。各方法 hit、below、late、unavailable、unissued 之和等于 eligible。最短提前量是预测写入准备时间至首个高值采样的间隔，不能证明通知送达或物理升高前已预警。recent 按倒序最多 30 段，汇总不截断。

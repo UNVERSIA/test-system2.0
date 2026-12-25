@@ -2,6 +2,8 @@
 from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 import json
+from heapq import merge
+from .rise import RiseAudit
 from math import isfinite, sqrt
 import sqlite3
 
@@ -138,6 +140,25 @@ class Stats:
                     mean_lead_s=self.lead_sum/c["issued"] if c["issued"] else None,metrics=metrics)
 
 
+def unissued(db, key, group, start, end, checked):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shadow_unissued'").fetchone():
+        return
+    cursor = start.isoformat()
+    op = ">="
+    while True:
+        rows = db.execute(f"""SELECT target,kg_ch4_h FROM shadow_unissued u
+            WHERE revision=? AND outlet=? AND target{op}? AND target<? AND checked<=?
+            AND formula=? AND NOT EXISTS (SELECT 1 FROM shadow_trials t
+            WHERE t.revision=u.revision AND t.outlet=u.outlet AND t.target=u.target)
+            ORDER BY target LIMIT 256""",
+            (key,group,cursor,end.isoformat(),checked.isoformat(),gas.VERSION)).fetchall()
+        if not rows:
+            return
+        for stamp, rate in rows:
+            yield stamp,None,None,"unissued",rate
+        cursor,op = rows[-1][0],">"
+
+
 def trials(db, key, group, start, end):
     # The target key is immutable. Release each read lock before decoding a batch.
     cursor = start.isoformat()
@@ -192,21 +213,9 @@ def report(collector, request):
             stats.counts["due"] = max(0,last-first+1)
             total.counts["due"] += stats.counts["due"]
             daily[request.start+i*DAY] = stats
-        # Databases from earlier releases may not yet have the observation ledger.
-        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shadow_unissued'").fetchone():
-            for stamp, rate in db.execute("""SELECT target,kg_ch4_h FROM shadow_unissued u
-                    WHERE revision=? AND outlet=? AND target>=? AND target<? AND checked<=?
-                    AND formula=? AND NOT EXISTS (SELECT 1 FROM shadow_trials t
-                    WHERE t.revision=u.revision AND t.outlet=u.outlet AND t.target=u.target)""",
-                    (request.revision,group,start.isoformat(),end.isoformat(),checked.isoformat(),gas.VERSION)):
-                target = datetime.fromisoformat(stamp)
-                if target<=anchor or target>checked or (target-anchor)%step:
-                    continue
-                for stats in (daily[target.astimezone(LOCAL).date()],total):
-                    stats.counts["unissued_observed"] += 1
-                    stats.observe(rate)
-                    stats.unissued_peak = max(rate,stats.unissued_peak or 0.)
-        for t,issued,forecast,status,result in trials(db,request.revision,group,start,end):
+        rises = RiseAudit(step,request.high_kg_ch4_h,request.min_lead_s,(*METHODS,"ses","hybrid"))
+        args = (db,request.revision,group,start,end)
+        for t,issued,forecast,status,result in merge(trials(*args),unissued(*args,checked),key=lambda r:r[0]):
             target = datetime.fromisoformat(t)
             if target>checked:
                 break
@@ -216,6 +225,13 @@ def report(collector, request):
             if (target-anchor)%step:
                 day.counts["off_grid"] += 1
                 total.counts["off_grid"] += 1
+                continue
+            if issued is None:
+                for stats in (day,total):
+                    stats.counts["unissued_observed"] += 1
+                    stats.observe(result)
+                    stats.unissued_peak = max(result,stats.unissued_peak or 0.)
+                rises.add(target,result)
                 continue
             lead = (target-datetime.fromisoformat(issued)).total_seconds()
             if not 0 < lead <= outlet.shadow_cadence_s:
@@ -233,6 +249,7 @@ def report(collector, request):
                         if lead >= request.min_lead_s:
                             stats.compare_trend(payload,outcome["kg_ch4_h"])
                         stats.observe(outcome["kg_ch4_h"],payload["estimates"],lead>=request.min_lead_s)
+                    rises.add(target,outcome["kg_ch4_h"],payload,lead)
             for stats in (day,total):
                 stats.add(lead,status,errors,request.min_lead_s)
     return dict(schema="shadow-period-v1",site=reg.site,synthetic=reg.synthetic,
@@ -240,4 +257,4 @@ def report(collector, request):
                 query=request.model_dump(mode="json"),timezone="UTC+08:00",unit="kg CH4/h",
                 cadence_s=outlet.shadow_cadence_s,formula=gas.VERSION,protocol="outlet-shadow-v1",
                 first_target=(anchor+step).isoformat(),as_of=checked.isoformat(),
-                total=total.report(),days=[dict(date=d.isoformat(),**s.report()) for d,s in daily.items()])
+                rises=rises.report(),total=total.report(),days=[dict(date=d.isoformat(),**s.report()) for d,s in daily.items()])

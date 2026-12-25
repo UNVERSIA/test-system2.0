@@ -13,7 +13,12 @@ type Stats={
   mean_lead_s:number|null;min_lead_s:number|null
   metrics:Record<string,{mae:number;rmse:number;bias:number}>
 }
-type Report={schema:string;site:string;location:string;synthetic:boolean;cadence_s:number;
+type Rises={runs:number;eligible:number;left_unknown:number;right_unknown:number;
+  methods:Record<string,{hit:number;below:number;late:number;unavailable:number;unissued:number;min_hit_lead_s:number|null}>;
+  recent:Array<{start:string;end:string;samples:number;peak:number;left_unknown:boolean;right_unknown:boolean;outcomes:Record<string,string>}>}
+const outcome:Record<string,string>={hit:'命中',below:'偏低',unissued:'未发',late:'提前不足',unavailable:'方法缺席'}
+const riseMethod=ref('hybrid')
+type Report={rises?:Rises|null;schema:string;site:string;location:string;synthetic:boolean;cadence_s:number;
   first_target:string;as_of:string;total:Stats;days:Array<Stats & {date:string}>}
 const props=defineProps<{tag:string;revision:string;checked:string}>()
 const names:Record<string,string>={ses:'指数平滑',hybrid:'森林与持平组合',persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
@@ -91,6 +96,31 @@ function save(){
         </div>
         <p>首个计划目标 {{stamp(data.first_target)}}　·　统计截至 {{stamp(data.as_of)}}　·　未发 {{totals.unissued}}　计划外 {{totals.off_grid}}　版本不符 {{totals.incompatible}}</p>
         <p>未发期中有核算记录 {{totals.unissued_observed}} 期 · 其中最高 {{fmt(totals.unissued_peak_kg_ch4_h)}} kg CH₄/h</p>
+        <section v-if="data.rises" class="risk rises">
+          <h3>首次升高　<small>连续高值 {{data.rises.runs}} 段 · 起点可核对 {{data.rises.eligible}} 段</small></h3>
+          <details>
+            <summary>展开首期预测与高值段记录</summary>
+            <p>仅核对前一期有有效低值的起点。起点不明 {{data.rises.left_unknown}} 段，结束不明 {{data.rises.right_unknown}} 段。缺测会断开区段，后续高值命中不补记首期。</p>
+            <div class="scroll"><table>
+              <thead><tr><th>方法</th><th>首期命中</th><th>偏低</th><th>提前不足</th><th>方法缺席</th><th>未发</th><th>最短命中提前量（秒）</th></tr></thead>
+              <tbody><tr v-for="(m,key) in data.rises.methods" :key="key">
+                <td>{{names[key]}}</td><td>{{m.hit}} / {{data.rises.eligible}}</td><td>{{m.below}}</td><td>{{m.late}}</td>
+                <td>{{m.unavailable}}</td><td>{{m.unissued}}</td><td>{{fmt(m.min_hit_lead_s)}}</td>
+              </tr></tbody>
+            </table></div>
+            <p>提前量截至首次高值采样，实际升高时间未知。旧记录没有新版方法时计入方法缺席。</p>
+            <label>最近 {{data.rises.recent.length}} 段　
+              <select v-model="riseMethod"><option v-for="(_,key) in data.rises.methods" :key="key" :value="key">{{names[key]}}</option></select>
+            </label>
+            <div class="scroll"><table>
+              <thead><tr><th>首个高值</th><th>最后高值</th><th>期数</th><th>峰值 kg CH₄/h</th><th>首期结果</th></tr></thead>
+              <tbody><tr v-for="r in data.rises.recent" :key="r.start">
+                <td>{{stamp(r.start)}}</td><td>{{stamp(r.end)}}{{r.right_unknown?' · 未见回落':''}}</td>
+                <td>{{r.samples}}</td><td>{{fmt(r.peak)}}</td><td>{{r.left_unknown?'起点不明':outcome[r.outcomes[riseMethod]]}}</td>
+              </tr></tbody>
+            </table></div>
+          </details>
+        </section>
         <section v-if="totals.high" class="risk">
           <h3>高值复核　<small>核算值 ≥ {{high}} kg CH₄/h · 按期计数</small></h3>
           <p>确认高值 {{totals.high.observed_high}} 期，其中未发 {{totals.high.unissued_high}} 期。另有 {{totals.high.unknown}} 期无法核对，不计入高低判断。</p>
@@ -151,7 +181,7 @@ function save(){
   </Teleport>
 </template>
 <style scoped>
-.trend{margin-bottom:18px;padding:0 12px 12px;border:1px solid #d6e6e2;border-radius:14px}.trend table{white-space:nowrap}.risk{margin-bottom:12px;border-left:4px solid #278573}.risk table{white-space:nowrap}.risk small{line-height:1.7}
+.rises select{padding:6px 12px;border:1px solid #bdd3cb;border-radius:12px;background:white;color:inherit}.rises .scroll{margin-top:8px}.trend{margin-bottom:18px;padding:0 12px 12px;border:1px solid #d6e6e2;border-radius:14px}.trend table{white-space:nowrap}.risk{margin-bottom:12px;border-left:4px solid #278573}.risk table{white-space:nowrap}.risk small{line-height:1.7}
 .period-link{margin-top:12px}
 .period{background:#f5f4ef;color:#20323b;width:min(960px,94vw);max-width:none;max-height:92dvh;box-sizing:border-box;border:0;border-radius:24px;padding:24px;font-size:14px;font-variant-numeric:tabular-nums}
 .period::backdrop{background:#14232778;backdrop-filter:blur(5px)}
