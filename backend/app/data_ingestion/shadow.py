@@ -90,6 +90,7 @@ def settle(db, key, reg, now, snapshot):
 def forecast(frames, reg, step):
     metrics = {p.tag:p.metric for p in reg.points}
     window, train = [], []
+    level, length = 0., 0
     for frame in frames:
         stamp = datetime.fromisoformat(frame["stamp"])
         if window and stamp-window[-1]["timestamp"] != step:
@@ -97,6 +98,11 @@ def forecast(frames, reg, step):
         if frame["issues"]:
             window.clear()
             continue
+        rate = frame["kg_ch4_h"]
+        if not window:
+            level, length = rate, 1
+        else:
+            level, length = .3*rate + .7*level, length+1
         if len(window)==4:
             train.append((stamp,backtest.features(window),frame["kg_ch4_h"]))
             window.pop(0)
@@ -109,6 +115,8 @@ def forecast(frames, reg, step):
     if len(train)>=30:
         estimates = {k:v[0] for k,v in backtest.predict(train, [(stamp+step,x,None)]).items()}
     return dict(protocol="outlet-shadow-v1", formula=gas.VERSION, origin=frames[-1]["stamp"],
+        comparison=dict(version="trend-v1", alpha=.3, samples=length, ses=level,
+                        source="residual_forest" if "residual_forest" in estimates else "persistence"),
         train_count=len(train), seed=backtest.SEED, estimates=estimates,
         inputs=[dict(stamp=f["stamp"],rate=f["kg_ch4_h"],delay_s=f["delay_s"]) for f in frames[-4:]])
 

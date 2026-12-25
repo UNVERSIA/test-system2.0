@@ -32,6 +32,9 @@ class Query(BaseModel):
 
 class Stats:
     def __init__(self, threshold=None):
+        self.trend = dict(n=0, fallback=0, high=0, methods={
+            name: dict(absolute=0., hits=0, false_positive=0)
+            for name in ("persistence", "rolling_mean", "ses", "hybrid")})
         self.threshold = threshold
         self.high = dict(observed_high=0, unissued_high=0, paired_high=0,
                          methods={k: dict(hit=0, below=0, late=0, unavailable=0,
@@ -44,6 +47,29 @@ class Stats:
         self.lead_sum = 0.
         self.minimum = None
         self.unissued_peak = None
+
+    def compare_trend(self, payload, actual):
+        side = payload.get("comparison")
+        if not side or side.get("version") != "trend-v1":
+            return
+        estimates = payload["estimates"]
+        source = "residual_forest" if "residual_forest" in estimates else "persistence"
+        if side["source"] != source or side["alpha"] != .3:
+            raise ValueError("趋势对照版本与方法不一致")
+        values = dict(persistence=estimates["persistence"], rolling_mean=estimates["rolling_mean"],
+                      ses=side["ses"], hybrid=estimates[source])
+        if any(type(x) not in (float,int) or not isfinite(x) or x < 0 for x in [actual,*values.values()]):
+            raise ValueError("趋势对照数值异常")
+        t = self.trend
+        t["n"] += 1
+        t["fallback"] += int(source == "persistence")
+        high = self.threshold is not None and actual >= self.threshold
+        t["high"] += int(high)
+        for name, value in values.items():
+            counts = t["methods"][name]
+            counts["absolute"] += abs(value-actual)
+            if self.threshold is not None and value >= self.threshold:
+                counts["hits" if high else "false_positive"] += 1
 
     def observe(self, actual, estimates=None, timely=False):
         if self.threshold is None:
@@ -101,7 +127,14 @@ class Stats:
                    for k,(a,b,d) in self.errors.items()} if n else {}
         if self.threshold is not None:
             self.high["unknown"] = c["due"] - c["scored"] - c["unissued_observed"]
-        return dict(**c,high=self.high if self.threshold is not None else None,unissued_peak_kg_ch4_h=self.unissued_peak,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
+        t = self.trend
+        trend = dict(version="trend-v1", n=t["n"], fallback=t["fallback"],
+                     high=t["high"] if self.threshold is not None else None,
+                     methods={k:dict(mae=v["absolute"]/t["n"],
+                                     hits=v["hits"] if self.threshold is not None else None,
+                                     false_positive=v["false_positive"] if self.threshold is not None else None)
+                              for k,v in t["methods"].items()} if t["n"] else {})
+        return dict(**c,trend=trend,high=self.high if self.threshold is not None else None,unissued_peak_kg_ch4_h=self.unissued_peak,unissued=c["due"]-c["issued"],min_lead_s=self.minimum,
                     mean_lead_s=self.lead_sum/c["issued"] if c["issued"] else None,metrics=metrics)
 
 
@@ -197,6 +230,8 @@ def report(collector, request):
                 status,errors = compare(payload,outcome["kg_ch4_h"])
                 if status == "scored":
                     for stats in (day,total):
+                        if lead >= request.min_lead_s:
+                            stats.compare_trend(payload,outcome["kg_ch4_h"])
                         stats.observe(outcome["kg_ch4_h"],payload["estimates"],lead>=request.min_lead_s)
             for stats in (day,total):
                 stats.add(lead,status,errors,request.min_lead_s)

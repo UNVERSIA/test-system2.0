@@ -128,3 +128,37 @@ def test_threshold_query(tmp_path):
     assert h["methods"]["persistence"]["late"] == 1
     assert h["methods"]["relative_forest"]["unavailable"] == 1
     assert period.report(gw,query(gw))["total"]["high"] is None
+
+
+def test_trend_comparison_before_forest_and_legacy(tmp_path):
+    gw = trial(tmp_path)
+    view = sample(gw,241,(240,)*4)
+    trial_data = view["outlet"]["shadow"]["trials"][0]
+    side = trial_data["comparison"]
+    assert side["samples"] == 4 and side["source"] == "persistence"
+    assert side["ses"] == pytest.approx(trial_data["estimates"]["persistence"])
+    total = period.report(gw,query(gw,high_kg_ch4_h=1.))["total"]
+    assert total["paired"] == 0 and total["metrics"] == {}
+    assert total["trend"]["n"] == total["trend"]["fallback"] == 1
+    assert total["trend"]["methods"]["hybrid"]["hits"] == 1
+    assert period.report(gw,query(gw,min_lead_s=59))["total"]["trend"]["n"] == 0
+    with closing(sqlite3.connect(gw.database)) as db, db:
+        payload = json.loads(db.execute("SELECT forecast FROM shadow_trials").fetchone()[0])
+        del payload["comparison"]
+        db.execute("UPDATE shadow_trials SET forecast=?", (json.dumps(payload),))
+    legacy = period.report(gw,query(gw))["total"]
+    assert legacy["trend"]["n"] == 0 and legacy["scored"] == 1
+
+
+def test_trend_reset_after_bad_or_gap(tmp_path):
+    from test_shadow import issue
+    gw = setup(tmp_path,enabled)
+    for i in (0,1,2,3,4,6,7,8,9):
+        sample(gw,i*60+1,(i*60,)*4,pressure=100000+i*1000,quality="BAD" if i==3 else "GOOD")
+    issue(gw,542)
+    row = sample(gw,543,(540,)*4,pressure=109000)["outlet"]["shadow"]["trials"][0]
+    assert row["comparison"]["samples"] == 4
+    expected = row["inputs"][0]["rate"]
+    for r in row["inputs"][1:]:
+        expected = .7*expected+.3*r["rate"]
+    assert row["comparison"]["ses"] == pytest.approx(expected)

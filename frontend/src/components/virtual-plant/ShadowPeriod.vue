@@ -3,6 +3,7 @@ import {computed,ref,watch} from 'vue'
 import {api} from '../../api'
 
 type Stats={
+  trend?:{n:number;fallback:number;high:number|null;methods:Record<string,{mae:number;hits:number|null;false_positive:number|null}>}
   unissued_observed:number;unissued_peak_kg_ch4_h:number|null
   high:null|{observed_high:number;unissued_high:number;unknown:number;paired_high:number;
     methods:Record<string,{hit:number;below:number;late:number;unavailable:number;
@@ -15,7 +16,7 @@ type Stats={
 type Report={schema:string;site:string;location:string;synthetic:boolean;cadence_s:number;
   first_target:string;as_of:string;total:Stats;days:Array<Stats & {date:string}>}
 const props=defineProps<{tag:string;revision:string;checked:string}>()
-const names:Record<string,string>={persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
+const names:Record<string,string>={ses:'指数平滑',hybrid:'森林与持平组合',persistence:'持平',rolling_mean:'四次均值',residual_forest:'残差森林',relative_forest:'相对森林'}
 const panel=ref<HTMLDialogElement>()
 const data=ref<Report>(),error=ref(''),busy=ref(false)
 const today=()=>new Date(Date.parse(props.checked)+8*3600000).toISOString().slice(0,10)
@@ -111,6 +112,17 @@ function save(){
           </details>
         </section>
         <section>
+          <details v-if="totals.trend?.n" class="trend">
+            <summary>趋势对照 · {{totals.trend.n}} 期 · 组合回退 {{totals.trend.fallback}} 期</summary>
+            <p>仅比较发出时已记录新方法、核算有效且满足提前量的目标。组合优先用残差森林，缺少结果时沿用最近有效值。</p>
+            <div class="scroll"><table>
+              <thead><tr><th>方法</th><th>平均绝对误差（kg CH₄/h）</th><th v-if="totals.high">高值命中</th><th v-if="totals.high">误报</th></tr></thead>
+              <tbody><tr v-for="(m,key) in totals.trend.methods" :key="key">
+                <td>{{names[key]}}</td><td>{{fmt(m.mae)}}</td>
+                <td v-if="totals.high">{{m.hits}} / {{totals.trend.high}}</td><td v-if="totals.high">{{m.false_positive}}</td>
+              </tr></tbody>
+            </table></div>
+          </details>
           <h3>每日按期发出率</h3>
           <div class="bars">
             <div v-for="day in data.days" :style="{background:day.due?undefined:'transparent'}" :key="day.date" :title="day.date+' · '+day.issued+' / '+day.due">
@@ -139,7 +151,7 @@ function save(){
   </Teleport>
 </template>
 <style scoped>
-.risk{margin-bottom:12px;border-left:4px solid #278573}.risk table{white-space:nowrap}.risk small{line-height:1.7}
+.trend{margin-bottom:18px;padding:0 12px 12px;border:1px solid #d6e6e2;border-radius:14px}.trend table{white-space:nowrap}.risk{margin-bottom:12px;border-left:4px solid #278573}.risk table{white-space:nowrap}.risk small{line-height:1.7}
 .period-link{margin-top:12px}
 .period{background:#f5f4ef;color:#20323b;width:min(960px,94vw);max-width:none;max-height:92dvh;box-sizing:border-box;border:0;border-radius:24px;padding:24px;font-size:14px;font-variant-numeric:tabular-nums}
 .period::backdrop{background:#14232778;backdrop-filter:blur(5px)}

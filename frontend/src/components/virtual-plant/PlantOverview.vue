@@ -10,6 +10,16 @@ const router=useRouter()
 const scene=ref<InstanceType<typeof VirtualPlantScene>>()
 const night=ref(true),pins=ref(true),selected=ref(false),near=ref(false)
 const alarms=computed(()=>store.state?.alarms.length||0)
+const routeUnits=computed(()=>store.config?.units??[])
+const index=computed(()=>routeUnits.value.findIndex(u=>u.id===store.selectedUnitId))
+const statuses={on:'运行',off:'停机',maintenance:'维护',fault:'故障',unknown:'未知'}
+function visit(offset:number){
+  const units=routeUnits.value
+  if(!units.length)return
+  store.selectUnit(units[(index.value+offset+units.length)%units.length].id)
+  selected.value=near.value=true
+  scene.value?.inspect()
+}
 function reset(){
   near.value=false
   selected.value=false
@@ -18,7 +28,7 @@ function reset(){
 </script>
 <template>
 <div class="campus-home" :class="{day:!night}" @keydown.esc="reset">
-  <VirtualPlantScene :key="Number(night)" ref="scene" showcase :night="night" :pins="pins&&!near" @locate="selected=true"/>
+  <VirtualPlantScene :key="Number(night)" ref="scene" showcase :night="night" :pins="pins&&!near" @locate="selected=true;if(near)scene?.inspect()"/>
   <header>
     <div class="campus-brand"><i/>寻清问碳</div>
     <nav aria-label="首页导航">
@@ -52,7 +62,21 @@ function reset(){
     <div>进水流量</div><strong>{{store.state?.total_inflow_m3_d?.toLocaleString('zh-CN')??'—'}} <small>m³/d</small></strong>
     <button :class="{warn:alarms}" @click="emit('tools',true)">示范告警　{{alarms}}　›</button>
   </div>
-  <div class="glass dock">
+  <details v-if="near && store.selectedUnit" class="glass equipment-rail" :key="store.selectedUnitId">
+    <summary>示范设备　{{store.selectedUnit.equipment.length}} 台</summary>
+    <div v-for="device in store.selectedUnit.equipment" :key="device.id">
+      {{device.name}} <span :class="device.status">{{statuses[device.status]}}</span>
+    </div>
+    <div v-if="!store.selectedUnit.equipment.length">此单元未配置设备</div>
+  </details>
+  <div v-if="near" class="glass dock tour" aria-label="巡检路线">
+    <button @click="visit(-1)">‹ 上一站</button>
+    <output>{{index+1}} / {{routeUnits.length}}</output>
+    <button @click="visit(1)">下一站 ›</button>
+    <button v-if="['aerobic_tank','mbr_tank'].includes(store.selectedUnitId)" @click="scene?.inspectHeader()">管路特写</button>
+    <button v-else @click="scene?.inspect()">复位</button>
+  </div>
+  <div v-else class="glass dock">
     <button @click="store.state?.running?store.pause():store.start()">{{store.state?.running?'Ⅱ　暂停':'▶　启动仿真'}}</button>
     <button @click="reset">全厂</button>
     <button :disabled="near" :aria-pressed="pins" @click="pins=!pins">标注</button>
@@ -111,4 +135,16 @@ function reset(){
  .campus-home .dock{right:12px;left:auto;transform:none;width:50%}
  .campus-home :is(.campus-flow,.campus-pick){bottom:12px;right:auto;left:12px;padding:8px}
 }
+.campus-home .tour{align-items:center;white-space:nowrap}
+.campus-home .tour output{font-size:13px;font-variant-numeric:tabular-nums;padding:0 8px;color:#c4efdf}
+.campus-home .equipment-rail{right:3.2%;top:15%;padding:14px 18px;border-radius:18px;max-width:260px;font-size:14px}
+.equipment-rail summary{cursor:pointer;color:#c2ffe7}
+.equipment-rail div{display:flex;justify-content:space-between;gap:24px;padding-top:10px}
+.equipment-rail .on{color:#91f6d7}
+.equipment-rail :is(.maintenance,.fault){color:#ffcb86}
+@media(max-width:850px){
+ .campus-home .equipment-rail{top:auto;bottom:calc(218px + env(safe-area-inset-bottom));max-height:24vh;overflow:auto;padding:10px 14px;right:4%}
+ .campus-home .tour output{padding:0 3px}
+}
+@media(max-height:540px){.campus-home .equipment-rail{bottom:auto;top:70px}}
 </style>

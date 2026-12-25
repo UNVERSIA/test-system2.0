@@ -3,7 +3,7 @@ import {computed,ref} from "vue"
 import ShadowPeriod from './ShadowPeriod.vue'
 import {api,identity} from "../../api"
 type Frame={stamp:string;delay_s:number|null;kg_ch4_h:number|null;issues:string[];last_tags:string[]}
-type Trial={target:string;issued:string;lead_s:number;status:string;train_count:number
+type Trial={comparison?:{ses:number;samples:number;source:string};target:string;issued:string;lead_s:number;status:string;train_count:number
   estimates:Record<string,number>;result:null|{kg_ch4_h:number|null;issues:string[]}}
 type Coverage={
   first_target:string;checked:string;due:number;issued:number;unissued:number;forest:number
@@ -90,6 +90,7 @@ function save(){
         <div class="tags">
           <div v-for="(value,k) in audit.shadow.trials[0].estimates" :key="k">{{methods[k]}}<b>{{fmt(value)}}</b></div>
         </div>
+        <p v-if="audit.shadow.trials[0].comparison">趋势对照 · 指数平滑 {{fmt(audit.shadow.trials[0].comparison.ses)}} kg CH₄/h（连续 {{audit.shadow.trials[0].comparison.samples}} 期） · 组合采用{{methods[audit.shadow.trials[0].comparison.source]}}</p>
         <p>最近目标 {{stamp(audit.shadow.trials[0].target)}}　{{states[audit.shadow.trials[0].status]}}</p>
         <p>四种方法共同核对 {{audit.shadow.paired}} 次<span v-for="(v,k) in audit.shadow.paired_mae" :key="k">{{methods[k]}} MAE {{fmt(v)}}</span></p>
         <div class="ledger">

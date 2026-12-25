@@ -180,3 +180,7 @@ G 盘分支 feature/light-transparent-theme 的站点版 35c7e095fed3 含 87182e
 ## 2026-12-25 · 甲烷模型调研与实测对照
 
 见 research/model_selection.md。下一步将指数平滑接入独立旁路，保留现有四法比较的分母，防止新模型缺席改变历史结果。离线研究未打入 35c7e095fed3。
+
+## 2026-12-26 · 趋势与巡检
+
+工作目录 G:/Projects/test-system2.0。技术选型见 TWIN_ROUTE.md。W08 压缩包校验通过，复用 W06 相同锁文件和依赖包的运行环境测试演示服务，未做 W08 新装。趋势对照见 GATEWAY.md，不回填历史。后续优先处理连续高值事件、设备定位和只读采集。

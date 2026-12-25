@@ -124,3 +124,7 @@ npm.cmd run test:e2e -- gateway.spec.ts virtual-plant-v1 virtual-plant-v2-1 --tr
 ## 高值复核
 
 shadow-period-v1 接受可选正数 high_kg_ch4_h。核算值与预测值均按大于等于该线判高。每天及期间 high.observed_high 包括有记录的未发高值。对每种方法，全部高值等于未发高值 unissued_high 加方法无结果 unavailable、提前不足 late、及时但预测低于线 below、及时命中 hit，依次互斥。误报 false_positive 仅计有及时预测且核算低于线的期。unknown 为应发期扣除已核对及未发有核算记录的期数，含缺测、无效、待核对、版本不符和无法追溯的历史。共同样本分母为 eligible，其中高值 paired_high，分子分别为 paired_hit 与 paired_false_positive。按目标期而非独立排放事件统计。高值线允许事后选择，评价报告需另行保存事前试验方案，不能据此证明现场预警效果。
+
+## 试预测趋势对照
+
+outlet-shadow-v1 增加可选 comparison，记录 trend-v1、alpha=0.3、samples、ses、source。按同出口同台账最近最多 512 个采样时刻内的连续有效段重算，首点初始化，之后新值权重 0.3、原平滑值权重 0.7。缺测、无效及非固定步长会重置。沿用四帧起报条件。组合借用同一次预测中已发出的 residual_forest，否则使用 persistence。若整个预测任务失败则仍记未发。shadow-period-v1 的 total.trend 与 days[].trend 单独汇总新版及时且有效的预测，历史无对照标记的记录不补算。高值命中分母为该子集的高值期数，未配置高值线时命中及误报为 null。原四法 paired、eligible 及高值复核口径不变。
