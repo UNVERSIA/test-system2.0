@@ -176,3 +176,7 @@ work/W05/runtime/Scripts/python.exe -I -B backend/research/check_demo.py work/W0
 ## 2026-12-25 · 恢复开发与高值复核
 
 G 盘分支 feature/light-transparent-theme 的站点版 35c7e095fed3 含 87182e6 的未发期留存。接口字段见 GATEWAY.md，管理员入口见 START.md。高值线为手动研究参数，未保存为厂站报警设置。离线实验见 RESEARCH.md。复测运行 python -m pytest backend/tests/test_shadow_period.py backend/tests/test_shadow.py -q，另在专用合成网关目录执行 gateway.spec.ts 的一周合成与只读试预测两项测试。后续先补连续事件起点和通知延时，再评估回退策略。无现场验证，历史记录可能不全，shadow_unissued 仍需评估容量与保留期。
+
+## 2026-12-25 · 甲烷模型调研与实测对照
+
+见 research/model_selection.md。下一步将指数平滑接入独立旁路，保留现有四法比较的分母，防止新模型缺席改变历史结果。离线研究未打入 35c7e095fed3。
