@@ -136,3 +136,24 @@ def test_virtual_plant_api_state_consistency():
     bad = client.patch("/api/virtual-plant/units/lift_station/equipment/lift_pump_1", json={"parameter_value": 1000})
     assert bad.status_code == 422
     client.post("/api/virtual-plant/reset")
+
+
+def test_demo_water_methane_is_not_assigned_to_nonwater_units():
+    from app.simulation.schemas import ProcessUnitUpdateRequest
+    engine = fresh_engine()
+    excluded = {"odor_system", "blower_house", "sludge_workshop"}
+    state = engine.current_state()
+    assert state.methane_risk_counts["unknown"] == 3
+    assert sum(state.methane_risk_counts.values()) == 16
+    for unit in state.units:
+        if unit.unit_id not in excluded:
+            assert unit.methane_mg_l is not None
+            continue
+        assert unit.methane_mg_l is None and unit.methane_risk == "unknown"
+        assert unit.metric_availability["methane"] == "no_sensor"
+        assert all(s.metric!="methane" for s in unit.sensors)
+        assert engine.history(unit.unit_id, 1)[0].methane_mg_l is None
+        before = unit.level_pct
+        with pytest.raises(ValueError):
+            engine.update_process_unit(unit.unit_id, ProcessUnitUpdateRequest(methane_mg_l=1.,level_pct=94))
+        assert unit.level_pct == before

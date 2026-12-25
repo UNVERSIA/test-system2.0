@@ -54,6 +54,10 @@ function reset(){
       <div>集气管路 · 结构示意</div>
       <p class="gas-note">采样位置示意，未接入气相读数。</p>
     </template>
+    <template v-else-if="store.selectedConfig?.initial_methane_mg_l===null">
+      <div>{{store.selectedConfig.area}} · 示范液位</div>
+      <strong>{{store.selectedUnit.level_pct?.toFixed(1)??'—'}} <small>%</small></strong>
+    </template>
     <template v-else>
     <div>{{store.selectedConfig?.area}}　/　水中甲烷</div>
     <strong>{{store.selectedUnit.methane_mg_l?.toFixed(2)??'—'}} <small>mg/L</small></strong>

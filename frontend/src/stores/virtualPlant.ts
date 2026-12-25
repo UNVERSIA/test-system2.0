@@ -49,7 +49,7 @@ export interface UnitConfig {
   parameter_source: string;
   data_quality_status: string;
   initial_quality: Record<string, number>;
-  initial_methane_mg_l: number;
+  initial_methane_mg_l: number | null;
 }
 export interface ConnectionConfig {
   id: string;
@@ -162,6 +162,7 @@ export interface HistoryPoint {
   inflow_m3_d: number | null;
   outflow_m3_d: number | null;
   methane_mg_l: number | null;
+  methane_quality_code?: string | null;
   cod_mg_l: number | null;
   do_mg_l: number | null;
   energy_kwh: number | null;

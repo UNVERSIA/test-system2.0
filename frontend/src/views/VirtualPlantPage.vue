@@ -27,6 +27,7 @@ function openTools(alarms:boolean){
 const BlowerCutaway=defineAsyncComponent(()=>import('../components/virtual-plant/BlowerCutaway.vue'))
 const showBlower=ref(false)
 const blowerHz=computed(()=>store.selectedUnit?.equipment.find(e=>e.id==='blower_main')?.parameter_value??'—')
+const noWaterMethane=computed(()=>store.state?.data_mode==='DEMO' && store.selectedConfig?.initial_methane_mg_l===null)
 const canInspectBlower=computed(()=>store.state?.data_mode==='DEMO' && store.selectedUnitId==='blower_house')
 watch(canInspectBlower,ok=>{if(!ok)showBlower.value=false})
 const inspecting=ref(false)
@@ -53,6 +54,15 @@ onMounted(()=>window.addEventListener("keydown",exitView))
 onUnmounted(()=>window.removeEventListener("keydown",exitView))
 const scene = ref<InstanceType<typeof VirtualPlantScene> | null>(null);
 const layer = ref<"name" | "methane" | "ch4_concentration">("name");
+const gasView=computed(()=>isUploaded.value && layer.value==="ch4_concentration")
+const replayReading=computed(()=>{
+  const sensors=store.selectedUnit?.sensors.filter(s=>s.metric===(gasView.value?"ch4_concentration":"methane"))||[]
+  if(!sensors.length)return "无测点"
+  if(sensors.length>1)return sensors.length+" 个测点"
+  const s=sensors[0]
+  if(s.value==null)return "缺测"
+  return [isHeld(s.sampled_at,store.state?.timestamp)?"沿用":"",s.quality_code?.trim().toUpperCase()==="GOOD"?"":"待核",gasView.value || typeof s.value !== "number" ? reading(s.value) : s.value.toFixed(2),s.unit].filter(Boolean).join(" ")
+})
 const showFormula = ref(false);
 const activeBottom = ref<"trend" | "topology" | "alarms" | "point">("trend");
 watch(() => store.selectedSensorId, id => {
@@ -76,6 +86,7 @@ const plantTotals = computed(() => {
 const riskItems = computed(() => [
   { label: "高风险", value: (store.state?.methane_risk_counts?.high || 0) + (store.state?.methane_risk_counts?.critical || 0) },
   { label: "中风险", value: store.state?.methane_risk_counts?.attention || 0 },
+  { label: "未分级", value: store.state?.methane_risk_counts?.unknown || 0 },
   { label: "一般／正常", value: store.state?.methane_risk_counts?.normal || 0 },
 ]);
 const simulationClock = computed(() => {
@@ -151,7 +162,7 @@ watch(() => store.selectedUnit, unit => {
 async function saveProcess() {
   if (isUploaded.value) return;
   try {
-    await store.updateProcessUnit({ ...processForm.value });
+    await store.updateProcessUnit({ ...processForm.value, methane_mg_l:noWaterMethane.value?null:processForm.value.methane_mg_l });
     processSaved.value = "参数修改已保存到 DEMO 工艺状态";
   } catch { processSaved.value = "保存失败，请检查参数和 FastAPI 服务"; }
 }
@@ -290,7 +301,9 @@ onUnmounted(() => store.stopPolling());
           </div>
           <div v-if="inspecting && store.selectedUnit" class="inspection-readout" aria-live="polite">
             <b>{{store.selectedUnit.name}}</b>　{{statusName(store.selectedUnit.status)}}　·　<template v-if="canInspectBlower">主鼓风机 · 示范频率 {{blowerHz}} Hz</template>
-            <template v-else>{{isUploaded?'记录':'示范'}}水中甲烷
+            <template v-else-if="isUploaded">{{gasView?'气相':'水中'}}甲烷 {{replayReading}}</template>
+            <template v-else-if="noWaterMethane">未配置水中甲烷</template>
+            <template v-else>示范水中甲烷
             {{formatValue(store.selectedUnit.methane_mg_l,2,store.selectedUnit.metric_availability?.methane)}} {{store.selectedUnit.methane_mg_l==null?'':'mg/L'}}</template>
           </div>
           <div class="vp-kpis">
@@ -313,7 +326,7 @@ onUnmounted(() => store.stopPolling());
           <template v-if="store.selectedUnit && store.selectedConfig">
             <div class="vp-object-heading">
               <div>
-                <span :class="`risk-dot risk-${store.selectedUnit.methane_risk}`" />
+                <span v-if="!gasView" :class="`risk-dot risk-${store.selectedUnit.methane_risk}`" />
                 <div><h3>{{ store.selectedUnit.name }}</h3><p>{{ store.selectedConfig.area }}</p></div>
               </div>
               <span :class="`unit-status ${store.selectedUnit.status}`">{{ statusName(store.selectedUnit.status) }}</span>
@@ -323,12 +336,15 @@ onUnmounted(() => store.stopPolling());
               <div><small>有效容积</small><strong>{{ store.selectedConfig.effective_volume_m3 }} m³</strong></div>
               <div><small>出流</small><strong>{{ formatValue(store.selectedUnit.outflow_m3_d, 0, store.selectedUnit.metric_availability?.outflow_m3_d) }}<template v-if="store.selectedUnit.outflow_m3_d !== null"> m³/d</template></strong></div>
               <div v-if="canInspectBlower"><small>示范频率</small><strong>{{blowerHz}} Hz</strong></div>
-              <div v-else><small>{{ isUploaded ? "甲烷记录值" : "甲烷示范值" }}</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
+              <div v-else-if="isUploaded" :data-testid="gasView?'gas-stat':'water-stat'"><small>{{gasView?'气相':'水中'}}甲烷记录值</small><strong>{{replayReading}}</strong></div>
+              <div v-else-if="noWaterMethane"><small>水中甲烷</small><strong>未配置</strong></div>
+              <div v-else><small>水中甲烷示范值</small><strong>{{ formatValue(store.selectedUnit.methane_mg_l, 2, store.selectedUnit.metric_availability?.methane) }}<template v-if="store.selectedUnit.methane_mg_l !== null"> mg/L</template></strong></div>
             </div>
             <section v-if="isUploaded" class="vp-detail-section">
               <h4>甲烷采样记录 · 只读</h4>
               <p v-for="sensor in store.selectedUnit.sensors.filter(s => ['methane','ch4_concentration'].includes(s.metric))" :key="sensor.id">
-                {{ sensor.name }} · {{ reading(sensor.value, '缺测') }} {{ sensor.unit }} · {{ sensor.quality_code }}
+                <button type="button" @click="store.selectSensor(store.selectedUnit!.unit_id,sensor.id);activeBottom='point'">{{sensor.metric==='methane'?'水中':'气相'}} · {{sensor.name}} ↗</button>
+                {{ isHeld(sensor.sampled_at,store.state.timestamp)?'沿用 · ':'' }}{{ reading(sensor.value, '缺测') }} {{ sensor.unit }} · {{ sensor.quality_code }}
                 <br>{{ sensor.sampled_at ? new Date(sensor.sampled_at).toLocaleString('zh-CN') : '尚无记录' }}
               </p>
               <small>未核定排放量，缺测不计为零。</small>
@@ -347,7 +363,7 @@ onUnmounted(() => store.stopPolling());
               <h4>{{ isUploaded ? '工艺区参数（只读）' : '工艺区参数编辑' }}</h4>
               <div class="vp-process-fields">
                 <label>运行状态<select v-model="processForm.status" :disabled="isUploaded"><option value="running">运行</option><option value="stopped">停止</option></select></label>
-                <label>甲烷（mg/L）<input v-model.number="processForm.methane_mg_l" type="number" min="0" step="0.01" :disabled="isUploaded" /></label>
+                <label v-if="!noWaterMethane">水中甲烷（mg/L）<input v-model.number="processForm.methane_mg_l" type="number" min="0" step="0.01" :disabled="isUploaded" /></label>
                 <label>流量（m³/d）<input v-model.number="processForm.flow_m3_d" type="number" min="0" :disabled="isUploaded" /></label>
                 <label>液位（%）<input v-model.number="processForm.level_pct" type="number" min="0" max="100" :disabled="isUploaded" /></label>
                 <label>温度（°C）<input v-model.number="processForm.temperature" type="number" :disabled="isUploaded" /></label>

@@ -392,3 +392,30 @@ def test_incremental_replay_history_limit_and_rewind(monkeypatch):
     engine.seek(index=1)
     assert len(engine.history("odor_system")) == 2
     assert engine.units["odor_system"].methane_mg_l == samples[1].value
+
+
+def test_water_methane_not_repeated_or_graded_on_gas_only_and_bad_frames(client):
+    from app.data_ingestion.quality import audit_quality
+    data = pd.DataFrame({
+        "时间": ["2026-01-01 09:00","2026-01-01 09:01","2026-01-01 09:02","2026-01-01 09:03"],
+        "工艺单元": ["厌氧池"]*4, "测点位置":["A"]*4,
+        "测点":["W","G","W","W"], "指标":["甲烷","甲烷浓度","甲烷","甲烷"],
+        "单位":["mg/L","ppm","mg/L","mg/L"], "数值":[4.2,1000,5.1,0],
+        "质量码":["GOOD","GOOD","BAD","GOOD"],
+    })
+    mappings, timestamp, _ = suggest_mappings(data.columns)
+    result = normalize_records(data, mappings, timestamp, "Asia/Shanghai")
+    report = audit_quality(result, "0"*32)
+    virtual_plant.create_replay("0"*32,result.records,report)
+    for index, risk in enumerate(["critical","unknown","unknown","normal"]):
+        state = client.post(f"{BASE}/replay/seek",json={"index":index}).json()["state"]
+        unit = next(u for u in state["units"] if u["unit_id"]=="anaerobic_tank")
+        assert unit["methane_risk"]==risk
+        if index==1:
+            assert unit["methane_mg_l"]==4.2 and unit["methane_concentration"]==pytest.approx(.1)
+        if index==2:
+            assert any(a["id"].startswith("quality:") for a in state["alarms"])
+        assert sum(a["id"]=="methane:anaerobic_tank" for a in state["events"])==1
+    history = virtual_plant.history("anaerobic_tank",120)
+    assert [p.methane_mg_l for p in history]==[4.2,None,5.1,0.]
+    assert [p.methane_quality_code for p in history]==["GOOD",None,"BAD","GOOD"]

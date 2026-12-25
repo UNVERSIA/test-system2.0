@@ -92,7 +92,16 @@ class UnitConfig(BaseModel):
     parameter_source: str
     data_quality_status: QualityStatus
     initial_quality: dict[str, float]
-    initial_methane_mg_l: float = Field(ge=0)
+    initial_methane_mg_l: float | None = Field(ge=0)
+
+    @model_validator(mode="after")
+    def check_water_methane(self):
+        if self.initial_methane_mg_l is None:
+            if any(s.metric=="methane" for s in self.sensors):
+                raise ValueError("Water methane sensor requires a configured demo value")
+        elif not any(p.kind=="water" for p in self.inlets):
+            raise ValueError("Demo water methane requires a water inlet")
+        return self
 
 
 class ConnectionConfig(BaseModel):
@@ -203,6 +212,7 @@ class HistoryPoint(BaseModel):
     inflow_m3_d: float | None = None
     outflow_m3_d: float | None = None
     methane_mg_l: float | None = None
+    methane_quality_code: str | None = None
     cod_mg_l: float | None = None
     do_mg_l: float | None = None
     energy_kwh: float | None = None

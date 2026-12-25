@@ -128,7 +128,6 @@ class ReplayEngine:
             unit.water_quality[item.standard_tag] = item.value
         elif item.standard_tag == "methane":
             unit.methane_mg_l = item.value
-            unit.methane_risk = risk_level(item.value) if item.value is not None else "unknown"
         elif item.standard_tag == "ch4_concentration":
             unit.methane_concentration = item.value
             unit.methane_unit = item.unit
@@ -158,6 +157,7 @@ class ReplayEngine:
     def _refresh_sensors_and_alarms(self, timestamp: datetime) -> None:
         alarms: list[AlarmState] = []
         for unit in self.units.values():
+            unit.methane_risk = "unknown"
             sensors: list[SensorState] = []
             for tag in sorted(self._tags_by_unit[unit.unit_id]):
                 keys = sorted(self._points[unit.unit_id, tag])
@@ -181,7 +181,11 @@ class ReplayEngine:
                         alarms.append(AlarmState(id=f"quality:{sensor_id}", severity="warning", unit_id=unit.unit_id,
                             message=f"{unit.name}{label}质量码为{item.quality_code}", simulation_minute=self.simulation_minute,
                             timestamp=timestamp, recoverable_action="核查原始质量码与仪表记录，系统未删除该值"))
-                    if len(keys) > 1 and tag == "methane" and item.value is not None and risk_level(item.value) in {"high", "critical"}:
+                    if tag != "methane" or item.value is None or item.quality_code.strip().upper() != "GOOD":
+                        continue
+                    if len(keys) == 1:
+                        unit.methane_risk = risk_level(item.value)
+                    elif risk_level(item.value) in {"high", "critical"}:
                         alarms.append(AlarmState(id=f"methane:{sensor_id}", severity=risk_level(item.value) if risk_level(item.value) == "critical" else "warning",
                             unit_id=unit.unit_id, message=f"{unit.name}{label}上传记录为{item.value:.2f} mg/L",
                             simulation_minute=self.simulation_minute, timestamp=timestamp,
@@ -202,7 +206,11 @@ class ReplayEngine:
     def _record_history(self, timestamp: datetime) -> None:
         for unit_id, unit in self.units.items():
             energies = [item.energy_kwh for item in unit.equipment if item.energy_kwh is not None]
-            point = HistoryPoint(simulation_minute=self.simulation_minute, unit_id=unit_id, timestamp=timestamp, level_pct=unit.level_pct, inflow_m3_d=unit.inflow_m3_d, outflow_m3_d=unit.outflow_m3_d, methane_mg_l=unit.methane_mg_l, cod_mg_l=unit.water_quality.get("COD"), do_mg_l=unit.water_quality.get("DO"), energy_kwh=sum(energies) if energies else None)
+            # A held snapshot value is not a new water methane measurement.
+            water = [s for s in unit.sensors if s.metric == "methane"]
+            sampled = water[0] if len(water)==1 and water[0].sampled_at==timestamp else None
+            point = HistoryPoint(simulation_minute=self.simulation_minute, unit_id=unit_id, timestamp=timestamp, level_pct=unit.level_pct, inflow_m3_d=unit.inflow_m3_d, outflow_m3_d=unit.outflow_m3_d, methane_mg_l=unit.methane_mg_l if sampled else None,
+                methane_quality_code=sampled.quality_code if sampled else None, cod_mg_l=unit.water_quality.get("COD"), do_mg_l=unit.water_quality.get("DO"), energy_kwh=sum(energies) if energies else None)
             self.history_by_unit[unit_id].append(point)
 
     def _rebuild(self, index: int) -> None:

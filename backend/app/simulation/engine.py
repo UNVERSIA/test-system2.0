@@ -127,7 +127,8 @@ class SimulationEngine:
                 blower.status = EquipmentStatus.FAULT
         if self.state.scenario_id == "methane_anomaly" and minute >= 10:
             target = self.state.units["anaerobic_tank"]
-            target.methane_mg_l = min(target.methane_mg_l + 0.30, 6.0)
+            if target.methane_mg_l is not None:
+                target.methane_mg_l = min(target.methane_mg_l + 0.30, 6.0)
         return flow, quality
 
     def _step_once(self) -> None:
@@ -201,7 +202,8 @@ class SimulationEngine:
         alarms: list[AlarmState] = []
         for config in self.config.units:
             unit = state.units[config.id]
-            unit.methane_risk = risk_level(unit.methane_mg_l)
+            unit.methane_risk = risk_level(unit.methane_mg_l) if unit.methane_mg_l is not None else "unknown"
+            unit.metric_availability["methane"] = "ok" if unit.methane_mg_l is not None else "no_sensor"
             unit.alarms = []
             if unit.level_pct >= 90:
                 unit.alarms.append("高液位")
@@ -243,7 +245,7 @@ class SimulationEngine:
             water_targets = [edge.target_unit_id for edge in self.config.connections if edge.medium == "water"]
             inlet_ids = [unit.id for unit in self.config.units if unit.id in water_sources and unit.id not in water_targets]
             outlet_ids = [unit.id for unit in self.config.units if unit.id in water_targets and unit.id not in water_sources]
-            counts = {name: 0 for name in ("normal", "attention", "high", "critical")}
+            counts = {name: 0 for name in ("normal", "attention", "high", "critical", "unknown")}
             for unit in self.state.units.values():
                 counts[unit.methane_risk] += 1
             return PlantState(plant_id=self.config.plant_id, data_mode=DataMode.DEMO, simulation_minute=self.state.simulation_minute, running=self.state.running, speed=self.state.speed, scenario_id=self.state.scenario_id, units=list(self.state.units.values()), alarms=self.state.alarms, total_inflow_m3_d=sum(self.state.units[item].inflow_m3_d for item in inlet_ids), total_outflow_m3_d=sum(self.state.units[item].outflow_m3_d for item in outlet_ids), total_energy_kwh=self.state.total_energy_kwh, methane_risk_counts=counts, disclaimer=self.config.disclaimer)
@@ -263,6 +265,8 @@ class SimulationEngine:
             raise KeyError(unit_id)
         unit = self.state.units[unit_id]
         values = update.model_dump(exclude_none=True)
+        if "methane_mg_l" in values and self._unit_config[unit_id].initial_methane_mg_l is None:
+            raise ValueError("此示范单元未配置水中甲烷，不能填写 mg/L")
         if "status" in values:
             unit.status = values["status"]
         if "flow_m3_d" in values:

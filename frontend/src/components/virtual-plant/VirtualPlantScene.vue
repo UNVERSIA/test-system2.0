@@ -38,12 +38,12 @@ const readings = computed(() => {
     }
     const sensor = points[0];
     const demo = state.data_mode === "DEMO";
-    if(demo && unit.unit_id==='blower_house')continue
+    if(demo && unit.methane_mg_l==null){result.set(unit.unit_id,"未配置");continue}
     const value = demo ? (props.layer === "methane" ? unit.methane_mg_l : null) : sensor?.value;
     const suffix = demo ? "mg/L" : sensor?.unit;
     const held = !demo && sensor?.sampled_at && state.timestamp &&
       Date.parse(sensor.sampled_at) < Date.parse(state.timestamp);
-    const bad = !demo && ["BAD", "FAULT", "INVALID"].includes(sensor?.quality_code?.toUpperCase() || "");
+    const bad = !demo && sensor?.quality_code?.trim().toUpperCase() !== "GOOD";
     result.set(unit.unit_id, typeof value === "number"
       ? [bad && "疑值", held && "沿用", Number(value.toPrecision(4)), suffix].filter(x => x || x === 0).join(" ")
       : sensor && !demo ? "缺测" : "无测点");
@@ -593,12 +593,12 @@ function updateVisualState() {
     const group = unitGroups.get(unit.unit_id);
     if (body) {
       const mat = body.material as THREE.MeshStandardMaterial;
-      const risk = riskColors[unit.methane_risk];
+      const risk = riskColors[props.layer==="ch4_concentration"?"unknown":unit.methane_risk];
       mat.emissive.setHex(risk);
       mat.emissiveIntensity =
         unit.unit_id === selectedId.value
           ? 0.34
-          : unit.methane_risk === "normal"
+          : props.layer==="ch4_concentration" || unit.methane_risk === "normal"
             ? 0.06
             : 0.22;
     }
@@ -663,7 +663,7 @@ function updateLabels() {
       x: (v.x * 0.5 + 0.5) * width,
       y: (-0.5 * v.y + 0.5) * height,
       visible: !(props.gateway && gasDetail.value) && (props.gateway ? Boolean(props.gateway.labels[label.id]) : props.showcase ? props.pins && (["coarse_screen","aerobic_tank","mbr_tank","sludge_workshop"].includes(label.id) || label.id===selectedId.value) : store.showLabels) && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) <= 1,
-      risk: props.gateway ? (props.gateway.labels[label.id]?.issue ? "attention" : "unknown") : byId.get(label.id)?.methane_risk || "normal",
+      risk: props.gateway ? (props.gateway.labels[label.id]?.issue ? "attention" : "unknown") : props.layer==="ch4_concentration" ? "unknown" : byId.get(label.id)?.methane_risk || "unknown",
     };
   });
   const h = readings.value.size ? 23 : 14;
@@ -971,6 +971,7 @@ onMounted(retryScene);
 watch(() => props.gateway || store.state, updateVisualState);
 watch(() => [selectedId.value, store.selectedSensorId, store.showPipelines], updateVisualState);
 watch(() => store.showLabels, updateLabels);
+watch(() => props.layer,()=>{updateVisualState();updateLabels()});
 onUnmounted(() => {
   cancelAnimationFrame(frame);
   resizeObserver?.disconnect();

@@ -24,7 +24,7 @@ function pathFor(values: Array<number | null | undefined>) {
   }).filter(Boolean).join(" ");
 }
 const levelPath = computed(() => pathFor(store.history.map((item) => item.level_pct)));
-const methanePath = computed(() => pathFor(store.history.map((item) => item.methane_mg_l)));
+const methanePath = computed(() => pathFor(store.history.map((item) => isUploaded.value && item.methane_quality_code?.trim().toUpperCase()!=="GOOD" ? null : item.methane_mg_l)));
 const doPath = computed(() => pathFor(store.history.map((item) => item.do_mg_l)));
 const last = computed(() => store.history[store.history.length - 1]);
 const isUploaded = computed(() => store.state?.data_mode === "UPLOADED");
@@ -54,7 +54,7 @@ const clock = computed(() => {
     </svg>
     <div class="trend-legend">
       <span><i class="level" />液位 {{ display(last?.level_pct, 1, "level_pct") }}<template v-if="last?.level_pct !== null && last?.level_pct !== undefined">%</template></span>
-      <span><i class="methane" />甲烷 {{ display(last?.methane_mg_l, 2, "methane_mg_l") }}<template v-if="last?.methane_mg_l !== null && last?.methane_mg_l !== undefined"> mg/L</template></span>
+      <span><i class="methane" />水中甲烷 <template v-if="isUploaded && last?.methane_mg_l!=null && last.methane_quality_code?.trim().toUpperCase()!=='GOOD'">待核 · </template>{{ display(last?.methane_mg_l, 2, "methane") }}<template v-if="last?.methane_mg_l !== null && last?.methane_mg_l !== undefined"> mg/L</template></span>
       <span data-testid="trend-do"><i class="do" />DO {{ display(last?.do_mg_l, 2, "DO") }}<template v-if="last?.do_mg_l !== null && last?.do_mg_l !== undefined"> mg/L</template></span>
     </div>
   </div>

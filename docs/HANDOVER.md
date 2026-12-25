@@ -214,3 +214,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 集气设备三维巡检
 
 操作与边界见 TWIN_ROUTE.md。gasSkid.ts 为示范几何，VirtualPlantScene.vue 处理镜头，首页第 16 站与网关三维定位复用。检查 virtual-plant-v1.spec.ts 除臭系统巡检、gateway.spec.ts 网关持续读取、station_check.py --installed work/W16。下一步核查其他单元显示指标与实际介质的对应，测点须按台账绑定。
+
+## 三维巡检的介质与时间核对
+
+见 TWIN_ROUTE.md。更换 demo_plant.json 时无水相入口的 initial_methane_mg_l 填 null。检查 replay.py、UnitTrendChart.vue 和 VirtualPlantPage.vue。回归顺序为高值水样、仅气样、质量异常水样、合格零值。确认沿用不重报，待核有原值，零值可见。下一步核查其他指标的历史补值及跨仪表时间对齐，现场仍缺台账和独立实测序列。
