@@ -12,6 +12,20 @@ const night=ref(true),pins=ref(true),selected=ref(false),near=ref(false)
 const alarms=computed(()=>store.state?.alarms.length||0)
 const routeUnits=computed(()=>store.config?.units??[])
 const index=computed(()=>routeUnits.value.findIndex(u=>u.id===store.selectedUnitId))
+const guide=ref<HTMLDialogElement>()
+const ranked=ref(false)
+const stops=computed(()=>routeUnits.value.map((u,i)=>{
+  const value=store.state?.units.find(row=>row.unit_id===u.id)?.methane_mg_l
+  return {id:u.id,name:u.name,i,value,alert:store.state?.alarms.some(a=>a.unit_id===u.id)}
+}))
+const peak=computed(()=>Math.max(0,...stops.value.map(s=>s.value??0)))
+const shown=computed(()=>ranked.value
+  ? stops.value.filter(s=>s.value!=null).sort((a,b)=>Number(b.value)-Number(a.value))
+  : stops.value)
+function jump(i:number){
+  guide.value?.close()
+  visit(i-index.value)
+}
 const statuses={on:'运行',off:'停机',maintenance:'维护',fault:'故障',unknown:'未知'}
 function visit(offset:number){
   const units=routeUnits.value
@@ -78,6 +92,24 @@ function reset(){
     </div>
     <div v-if="!store.selectedUnit.equipment.length">{{store.selectedUnitId==='odor_system'?'集气设备为结构示意，未绑定设备状态':'此单元未配置设备'}}</div>
   </details>
+  <button v-if="!near" class="glass guide-open" @click="guide?.showModal()" aria-label="打开巡检导航">
+    <span aria-hidden="true"><i v-for="s in stops" :key="s.id" :style="{height:s.value==null?'2px':(3+20*s.value/(peak||1))+'px',opacity:s.value == null ? 0.35 : 1}"/></span>
+    巡检导航　↗
+  </button>
+  <dialog ref="guide" class="plant-guide" aria-label="巡检导航" @keydown.esc.stop>
+    <div class="guide-head">巡检导航<button aria-label="关闭导航" @click="guide?.close()">×</button></div>
+    <div class="guide-switch">
+      <button :aria-pressed="!ranked" @click="ranked=false">全厂路线</button>
+      <button :aria-pressed="ranked" @click="ranked=true">水中甲烷从高到低</button>
+    </div>
+    <p>示范浓度 · mg/L　选择单元进入近景</p>
+    <button v-for="s in shown" :key="s.id" class="stop-row" @click="jump(s.i)">
+      <span>{{String(s.i+1).padStart(2,'0')}}</span>
+      <span :class="{warn:s.alert}">{{s.name}}{{s.alert?' !':''}}</span>
+      <i><b :style="{width:(s.value??0)/(peak||1)*100+'%'}"/></i>
+      <span>{{s.value?.toFixed(2)??'未配置'}}</span>
+    </button>
+  </dialog>
   <div v-if="near" class="glass dock tour" aria-label="巡检路线">
     <button @click="visit(-1)">‹ 上一站</button>
     <output>{{index+1}} / {{routeUnits.length}}</output>
@@ -158,4 +190,22 @@ function reset(){
 }
 @media(max-height:540px){.campus-home .equipment-rail{bottom:auto;top:70px}}
 .campus-home .campus-pick .gas-note{color:#e4f2f3!important;font-size:13px}
+.campus-home .guide-open{right:3.2%;bottom:35px;display:flex;align-items:center;gap:14px;padding:13px 18px}
+.guide-open span{display:flex;align-items:end;gap:2px;height:23px}
+.guide-open i{width:3px;background:#89efd8;border-radius:2px}
+.campus-home .plant-guide{position:fixed;inset:0;margin:auto 3vw auto auto;width:min(390px,94vw);max-height:86dvh;box-sizing:border-box;overflow:auto;padding:17px;border-radius:20px;border:1px solid #55717e;background:#0c2131f5;color:white;box-shadow:0 15px 70px #03162070;backdrop-filter:blur(18px)}
+.plant-guide::backdrop{background:#04162240}
+.guide-head,.guide-switch{display:flex;align-items:center;justify-content:space-between;font-size:19px}
+.guide-switch{justify-content:start;gap:4px}
+.plant-guide button[aria-pressed=true]{background:#a2ebd7;color:#102c39}
+.plant-guide p{color:#bdceda;font-size:12px;margin:12px 6px}
+.campus-home .stop-row{display:grid;grid-template-columns:22px 1.4fr 1fr 47px;text-align:left;align-items:center;gap:6px;width:100%;border-radius:8px;padding:10px 6px;font-size:13px;font-variant-numeric:tabular-nums}
+.studio .campus-home .plant-guide .stop-row span{color:#e2f1fa}
+.studio .campus-home .plant-guide .stop-row span.warn{color:#ffcd83}
+.studio .campus-home .plant-guide .stop-row span:first-child{color:#a1bdcf}
+.stop-row span:last-child{text-align:right}
+.stop-row i,.stop-row b{display:block;height:5px;background:#294559;border-radius:5px}
+.stop-row b{background:#85ead3}
+@media(max-width:1050px){.campus-home .guide-open{top:128px;bottom:auto;right:4%;padding:9px 12px}.guide-open span{display:none}}
+@media(max-height:540px){.campus-home .guide-open{top:70px}}
 </style>

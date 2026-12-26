@@ -5,6 +5,7 @@ import { api } from "../../api";
 
 type Outlet = {unit_id:string;location:string;count:number};
 import {fmt,names,type Report} from "./outletReport"
+import ForecastTrace from "./ForecastTrace.vue"
 import ReportSheet from "./ReportSheet.vue"
 import OutletOutlook from "./OutletOutlook.vue"
 import outlookCss from "./outlook.css?raw"
@@ -206,8 +207,15 @@ function download(){
         </div>
         <OutletOutlook v-if="report.outlook" v-show="tab==='forecast'" :data="report.outlook"/>
         <div v-show="tab==='forecast'">
+          <ForecastTrace v-if="report.evaluation?.status==='evaluated'" :data="report.evaluation"
+            @locate="stamp=>locateSample(report?.samples.findIndex(r=>r.timestamp===stamp)??-1)" />
         <section v-if="report.evaluation" class="model">
           <h3>单步回测 · {{ report.evaluation.windows }} 个窗口</h3>
+          <p v-if="report.evaluation.timing" data-testid="timing-audit">
+            按网关首读时间剔除 {{ report.evaluation.timing.expired }} 个输入迟到窗口、{{ report.evaluation.timing.unavailable_labels }} 个训练结果迟到窗口。
+            <template v-if="report.evaluation.timing.blocks[1].min_lead_s != null">测试输入最短提前 {{ fmt(report.evaluation.timing.blocks[1].min_lead_s) }} 秒到齐。</template>
+          </p>
+          <p v-else-if="report.evaluation.status==='evaluated'" data-testid="timing-audit">仅按采样时间回测，无法验证数据当时是否已经到齐。</p>
           <p v-if="report.evaluation.reason">{{ report.evaluation.reason }}</p>
           <template v-else>
             <small>按时间先后训练 {{ report.evaluation.train_count }} 个，测试 {{ report.evaluation.test_count }} 个。测试从 {{ time(report.evaluation.test_start) }} 开始。</small>

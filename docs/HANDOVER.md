@@ -226,3 +226,7 @@ rises 字段口径见 GATEWAY.md。W09 压缩包校验通过，复用 W06 同版
 ## 设备事件与动画
 
 ReplayEngine._equipment_changes 按整帧归并，_open_equipment 以单元和设备编号保存未解除异常。倒退重放必须清空并从所选窗口起点重建。状态时间见 EquipmentState.status_sampled_at。详见 TWIN_ROUTE.md。检查 test_equipment_episodes_survive_held_frames_conflicts_and_rewind 和 virtual-plant-v2-1.spec.ts 设备用例。离线回放与网关签收流程独立。下一步复核跨整批停采的趋势展示、设备功率与频率的质量标记及预测数据时间一致性。
+
+## 首页与预测复核
+
+PlantOverview.vue 通过 visit 复用原有近景。ForecastTrace.vue 由 BatchGas.vue 挂载并复用 locateSample。历史批次覆盖率、网关归档扣除、首页、除臭系统巡检为重点浏览器用例。保留原有路由与操作，改版时同时检查桌面和手机端。后续检查所有入口的权限可达性、真机帧率和现场使用反馈。

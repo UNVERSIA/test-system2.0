@@ -169,3 +169,47 @@ def test_rolling_zero_series_ties_and_absent_peaks():
     assert result["coverage"] == 1 and result["mean_width"] == 0
     assert result["recall"] is None and result["upper_check"]["recall"] is None
     assert all(f["selected"]=="persistence" for f in result["folds"])
+
+
+def test_gateway_backtest_purges_delayed_inputs_and_each_boundary():
+    from app.data_ingestion.backtest import evaluate
+    rows = [r for i in range(164) for r in frame(i*5, .1+(i%11)*.001)]
+    samples = calculate(rows, query())["samples"]
+    for sample in samples:
+        sample["ready_at"] = sample["timestamp"] + timedelta(seconds=2)
+    # Last train label in the first rolling fold is not available until after
+    # every selection feature window containing its value has expired.
+    samples[51]["ready_at"] = samples[56]["timestamp"]
+    # At equality there is no time to forecast the next sample.
+    samples[151]["ready_at"] = samples[152]["timestamp"]
+    report = evaluate(samples, 300)
+    assert report["windows"] == 160
+    timing = report["timing"]
+    assert timing["expired"] == 5 and timing["unavailable_labels"] == 1
+    assert report["train_count"] == 107 and report["test_count"] == 47
+    assert report["test_start"] == samples[116]["timestamp"]
+    assert samples[152]["timestamp"] not in {p["timestamp"] for p in report["predictions"]}
+    assert timing["blocks"][1]["min_lead_s"] == 298
+    for fold in report["rolling"]["folds"]:
+        blocks = fold["timing"]["blocks"]
+        for block in blocks[:-1]:
+            assert block["last_observed"] <= block["cutoff"]
+        assert all(b["retained"] + b["expired"] + b["unavailable_labels"] == b["candidates"] for b in blocks)
+        assert len(fold["predictions"]) == fold["test_count"] == blocks[-1]["retained"]
+    samples[51]["kg_ch4_h"] += 100
+    revised = evaluate(samples, 300)
+    assert revised["rolling"]["folds"][0] == report["rolling"]["folds"][0]
+
+
+def test_gateway_backtest_rejects_missing_clock_and_exhausted_test():
+    from app.data_ingestion.backtest import evaluate
+    samples = calculate([r for i in range(104) for r in frame(i*5)], query())["samples"]
+    samples[1]["ready_at"] = samples[1]["timestamp"]
+    assert "首读时间" in evaluate(samples, 300)["reason"]
+    for sample in samples:
+        sample["ready_at"] = sample["timestamp"] + timedelta(seconds=300)
+    result = evaluate(samples, 300)
+    assert result["status"] == "insufficient" and result["timing"]["expired"] == 100
+    assert "predictions" not in result
+    samples[2]["ready_at"] = T0
+    assert "早于采样" in evaluate(samples, 300)["reason"]

@@ -131,7 +131,7 @@ const worst=computed(()=>{
       <table><thead><tr><th>时刻 · UTC</th><th>公式估算</th><th>模型预测</th><th>预测减估算</th></tr></thead>
         <tbody><tr v-for="p in worst" :key="p.timestamp"><td>{{stamp(p.timestamp)}}</td><td>{{fmt(p.actual)}}</td><td>{{fmt(p.residual_forest)}}</td><td>{{signed(p.residual_forest-p.actual)}}</td></tr></tbody>
       </table>
-      <p>用连续四步观测预测下一步，按时间先后切分。橙色底纹表示无连续测试窗口。训练截止 {{stamp(evaluation.train_end)}} UTC。scikit-learn {{evaluation.sklearn}}，随机种子 {{evaluation.seed}}。</p>
+      <p><template v-if="evaluation.timing">首读核对剔除输入迟到 {{evaluation.timing.expired}} 个、训练结果迟到 {{evaluation.timing.unavailable_labels}} 个。</template><template v-else>仅按采样时间回测，未核实到齐时间。</template>橙色表示测试窗口不连续。训练截止 {{stamp(evaluation.train_end)}} UTC。scikit-learn {{evaluation.sklearn}}，随机种子 {{evaluation.seed}}。</p>
     </template>
     <footer><span>{{r.formula}} · {{r.algorithm}}<br>生成时间 {{stamp(r.generated_at)}} UTC</span><b>{{i+1}}　/　{{plots.length+(rolling?1:0)+extra}}</b></footer>
   </article>

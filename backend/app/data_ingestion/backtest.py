@@ -1,4 +1,5 @@
 """Historical one-step forecast evaluation. No models or uploaded data leave this process."""
+from datetime import timedelta
 from math import sqrt
 from statistics import mean
 
@@ -68,7 +69,34 @@ def high_values(train, actual, estimates):
     return {"threshold":threshold, "actual_count":sum(y > threshold for y in actual), "counts":counts}
 
 
-def rolling_validation(examples, *, include_rows=True):
+def _asof_blocks(blocks, arrivals, step):
+    """Fix block boundaries before removing unusable inputs and unavailable labels."""
+    kept, audit = [], []
+    for index, block in enumerate(blocks):
+        cutoff = blocks[index+1][0][0] - step if index+1 < len(blocks) else None
+        rows = []
+        expired = labels = 0
+        for row in block:
+            target = row[0]
+            ready, observed = arrivals[target]
+            if ready >= target:
+                expired += 1
+            elif cutoff is not None and observed > cutoff:
+                labels += 1
+            else:
+                rows.append(row)
+        kept.append(rows)
+        audit.append(dict(candidates=len(block), retained=len(rows), expired=expired,
+                          unavailable_labels=labels, cutoff=cutoff,
+                          last_observed=max((arrivals[r[0]][1] for r in rows), default=None),
+                          min_lead_s=min(((r[0]-arrivals[r[0]][0]).total_seconds() for r in rows),
+                                         default=None)))
+    return kept, dict(protocol="first-seen-v1", blocks=audit,
+                      expired=sum(r["expired"] for r in audit),
+                      unavailable_labels=sum(r["unavailable_labels"] for r in audit))
+
+
+def rolling_validation(examples, *, include_rows=True, arrivals=None, step=None):
     """Expanding fit, separate selection/calibration, then disjoint test targets.
 
     Only nonnegative targets. Equal spacing is checked within each lag window
@@ -91,16 +119,25 @@ def rolling_validation(examples, *, include_rows=True):
         a,b,c,d = (n*(pct+15*k)//100 for pct in (30,40,55,70))
         train, selection, calibration, test = (examples[:a], examples[a:b],
                                                examples[b:c], examples[c:d])
+        timing = None
+        if arrivals is not None:
+            (train, selection, calibration, test), timing = _asof_blocks(
+                [train, selection, calibration, test], arrivals, step)
+            if len(train) < 30 or not selection or len(calibration) < 9 or not test:
+                return dict(result, status="insufficient", timing=timing, failed_fold=k+1,
+                            reason=f"第 {k+1} 轮按首读时间隔离后样本不足")
         # Both forests fit exclusively on the prefix. All three subsequent
         # blocks use that same frozen fit and only observed lags.
-        forecasts = predict(train, examples[a:d])
-        selection_mae = {key:score([y for _,_,y in selection], values[:b-a])["mae"]
+        forecasts = predict(train, selection + calibration + test)
+        selection_end = len(selection)
+        calibration_end = selection_end + len(calibration)
+        selection_mae = {key:score([y for _,_,y in selection], values[:selection_end])["mae"]
                          for key,values in forecasts.items()}
         selected = min(selection_mae, key=selection_mae.get)
-        errors = sorted(abs(y-p) for (_,_,y),p in zip(calibration,forecasts[selected][b-a:c-a]))
+        errors = sorted(abs(y-p) for (_,_,y),p in zip(calibration,forecasts[selected][selection_end:calibration_end]))
         rank = (9*(len(errors)+1)+9)//10
         radius = errors[rank-1]
-        values = {name:preds[c-a:] for name,preds in forecasts.items()}
+        values = {name:preds[calibration_end:] for name,preds in forecasts.items()}
         values["selected"] = values[selected]
         actual = [y for _,_,y in test]
         high = high_values(train, actual, values)
@@ -124,11 +161,13 @@ def rolling_validation(examples, *, include_rows=True):
         inside = sum(row["lower"]<=row["actual"]<=row["upper"] for row in rows)
         covered += inside
         widths.extend(row["upper"]-row["lower"] for row in rows)
-        fold = dict(train_count=a,selection_count=b-a,calibration_count=c-b,test_count=d-c,
+        fold = dict(train_count=len(train),selection_count=len(selection),calibration_count=len(calibration),test_count=len(test),
                     train_end=train[-1][0],selection_end=selection[-1][0],calibration_end=calibration[-1][0],
                     test_start=test[0][0],test_end=test[-1][0],selection_mae=selection_mae,
                     selected=selected,rank=rank,radius=radius,covered=inside,coverage=inside/len(test),
                     high_values=high,upper_check=upper_check,metrics={name:score(actual,preds) for name,preds in values.items()})
+        if timing:
+            fold["timing"] = timing
         if include_rows:
             fold["predictions"]=rows
         folds.append(fold)
@@ -144,12 +183,21 @@ def rolling_validation(examples, *, include_rows=True):
 
 def evaluate(samples, cadence):
     examples = []
+    arrivals = {} if any("ready_at" in r for r in samples) else None
+    step = timedelta(seconds=cadence)
     for i in range(4, len(samples)):
         # Each of four incoming intervals must be eligible and exactly one step.
         if all(row["included"] and row["seconds"] == cadence for row in samples[i-3:i+1]):
+            if arrivals is not None:
+                window = samples[i-4:i+1]
+                if all(r.get("ready_at") and r["ready_at"] >= r["timestamp"] for r in window):
+                    arrivals[samples[i]["timestamp"]] = (max(r["ready_at"] for r in window[:-1]),
+                                                         window[-1]["ready_at"])
             examples.append((samples[i]["timestamp"], features(samples[i-4:i]), samples[i]["kg_ch4_h"]))
     result = {"cadence_seconds": cadence, "windows": len(examples),
               "status": "insufficient", "target": "出口甲烷质量流率估算值 kg CH₄/h"}
+    if arrivals is not None and len(arrivals) != len(examples):
+        return dict(result, reason="有效窗口缺少首读时间或首读早于采样，暂停单步回测")
     if len(examples) < 60:
         return {**result, "reason": "至少需要 60 个连续等间隔五点窗口，缺测或断档不拼接"}
     # A single time-ordered holdout. Future observations may become lagged
@@ -158,6 +206,10 @@ def evaluate(samples, cadence):
 
     split = len(examples) * 7 // 10
     train, test = examples[:split], examples[split:]
+    if arrivals is not None:
+        (train, test), result["timing"] = _asof_blocks([train, test], arrivals, step)
+        if len(train) < 30 or not test or len(train) + len(test) < 60:
+            return dict(result, reason="按首读时间隔离后单步回测样本不足")
     actual = [y for _, _, y in test]
     estimates = predict(train, test)
     metrics = {name: score(actual, values) for name, values in estimates.items()}
@@ -165,7 +217,7 @@ def evaluate(samples, cadence):
     return {**result, "status": "evaluated", "seed": SEED, "sklearn": sklearn.__version__,
             "train_count": len(train), "test_count": len(test), "train_end": train[-1][0],
             "test_start": test[0][0], "test_end": test[-1][0], "features": FEATURES,
-            "metrics": metrics, "rolling": rolling_validation(examples), "relative_features": FEATURES[:5],
+            "metrics": metrics, "rolling": rolling_validation(examples, arrivals=arrivals, step=step), "relative_features": FEATURES[:5],
             "high_values": high_values(train, actual, estimates),
             "relative_better": metrics["relative_forest"]["mae"] < reference,
             "better_than_both": metrics["residual_forest"]["mae"] < reference,

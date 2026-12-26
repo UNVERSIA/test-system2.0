@@ -9,7 +9,7 @@ const top=computed(()=>props.r.folds.reduce((v,f)=>Math.max(v,f.high_values.thre
 const graphs=computed(()=>props.r.folds.map((f,index)=>{
   const offset=index*229+57
   const start=Date.parse(f.test_start),span=Date.parse(f.test_end)-start
-  const x=(s:string)=>+(offset+213*(Date.parse(s)-start)/span).toFixed(2)
+  const x=(s:string)=>+(offset+(span ? 213*(Date.parse(s)-start)/span : 106.5)).toFixed(2)
   const y=(v:number)=>+(155-127*v/(top.value||1)).toFixed(2)
   let band='',actual='',predicted='',misses='',isolated=''
   const rows=f.predictions
@@ -66,7 +66,7 @@ const graphs=computed(()=>props.r.folds.map((f,index)=>{
       <td>{{names[k]}}</td><td v-for="(f,i) in r.folds" :class="{chosen:f.selected===k}" :key="i">{{fmt(f.metrics[k].mae)}}</td><td>{{fmt(m.mae)}}</td>
     </tr></tbody>
   </table>
-  <p>绿色格标出本轮测试前选中的方法。每轮仅使用此前数据，合并误差按测试时刻数加权。</p>
+  <p><template v-if="r.folds[0].timing">各轮剔除数（输入迟到 / 跨段结果迟到）　{{r.folds.map(f=>f.timing?.expired+' / '+f.timing?.unavailable_labels).join('　·　')}}</template><template v-else>绿色格为本轮选中方法。仅按采样时间回测，未核实到齐时间。</template></p>
   <table>
     <thead><tr><th>轮次</th><th>训练 / 选模 / 校准 / 测试</th><th>P90 · kg/h</th><th>区间覆盖率</th><th>漏报 / 高值数</th></tr></thead>
     <tbody><tr v-for="(f,i) in r.folds" :key="i"><td>第 {{i+1}} 轮</td>
