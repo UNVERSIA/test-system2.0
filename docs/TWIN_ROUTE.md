@@ -47,3 +47,7 @@ gasSkid.ts 按示范厂房尺寸建立双罐、支管、总管、法兰、采样
 ## 界面设计依据
 
 参考 [AntV 信息组件](https://antv.antgroup.com/zh/specification/module/info/) 的细节按需呈现及 [Observable Plot 十字定位](https://observablehq.github.io/plot/interactions/crosshair) 的指针联动。全厂总览按需展开路线，示范水中浓度条以当前最大值缩放，不能据此排序排放贡献。批次预测复核用同轴曲线、滑动定位与触控按钮回到对应原始记录。对照值为公式估算，测试段超过训练 P90 且预测未超过时标记漏报。
+
+## 预处理区设备近景
+
+参考 [Ant Design 数据展示](https://ant.design/docs/spec/data-display-cn/) 和 [IBM Carbon 仪表板](https://carbondesignsystem.com/data-visualization/dashboards/) 的信息优先级和按需下钻。保留 Web 三维场景与原专业工作台，第一站粗格栅与第三站细格栅共用结构模型，按站点调整栅条密度。近景可切换栅面、传动轴和减速电机视角。尺寸和间距仅用于识别结构，静态示意无现场开停信号、无设备控制。

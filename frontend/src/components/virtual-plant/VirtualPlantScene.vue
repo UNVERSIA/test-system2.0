@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { inspectionWater } from "./inspectionWater"
 import { gasSkid } from "./gasSkid"
+import { barScreen } from "./barScreen"
 import { airHeader } from "./airHeader"
 import { campus, rippleMap, addGrain } from "./campus";
 import * as THREE from "three";
@@ -231,7 +232,9 @@ function createChannel(group: THREE.Group, unit: UnitConfig) {
     unit.visual_layout.color,
     unit.id,
   );
-  for (let x = -sx * 0.35; x < sx * 0.4; x += 0.35) {
+  const screened = unit.id === "coarse_screen" || unit.id === "fine_screen"
+  if (screened) barScreen(group,unit.id,!!props.night)
+  else for (let x = -sx * 0.35; x < sx * 0.4; x += 0.35) {
     const bar = addBox(
       group,
       [0.06, 1, sz * 0.75],
@@ -243,7 +246,7 @@ function createChannel(group: THREE.Group, unit: UnitConfig) {
   }
   const water = tagged(
     new THREE.Mesh(
-      new THREE.BoxGeometry(sx * 0.94, 0.1, sz * 0.72),
+      new THREE.BoxGeometry(sx * 0.94, 0.1, sz * (screened ? .93 : .72)),
       new THREE.MeshStandardMaterial({
         color: 0x2f9fbd,
         transparent: true,
@@ -253,6 +256,7 @@ function createChannel(group: THREE.Group, unit: UnitConfig) {
     unit.id,
   );
   water.position.y = 0.38;
+  if (screened) (water as THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>).material.normalMap = normalMap;
   group.add(water);
   waterSurfaces.set(unit.id, water as THREE.Mesh);
   return floor;
@@ -406,9 +410,11 @@ function createSensors(group: THREE.Group, unit: UnitConfig) {
       unit.visual_layout.size[1] + 0.82,
       Math.floor(index / columns)%2===0 ? -.5*unit.visual_layout.size[2]+.24 : .5*unit.visual_layout.size[2]-.1,
     );
+    const screen = unit.id === "coarse_screen" || unit.id === "fine_screen"
+    if(screen) beacon.position.z = Math.sign(beacon.position.z)*unit.visual_layout.size[2]/2+.08
     const {x,y,z}=beacon.position;
     const mount=addDetails(group,unit.id,[
-      [.036,.78,.036,x,y-.48,z-.08,"#526476"],
+      [.036,screen?y-1.01:.78,.036,x,screen?(y+.83)/2:y-.48,z-.08,"#526476"],
       [.26,.19,.13,x,y,z-.08,"#354754"],
       [.29,.021,.18,x,y+.1,z-.08,"#dfe7eb"]
     ]);
@@ -764,12 +770,24 @@ function inspectGas(probe=false){
   gasDetail.value=true
   updateLabels()
 }
+const driveView=ref(false)
+function inspectScreen(drive=false){
+  const cfg=selectedLayout()
+  if(!cfg || !["coarse_screen","fine_screen"].includes(selectedId.value) || !controls)return
+  const [x,,z]=cfg.position
+  driveView.value=drive
+  controls.target.set(x+(drive ? 0.31:.1),drive?2.01:1.26,z+(drive?1.66:0))
+  const eye=drive?new THREE.Vector3(-1.37,.68,.98):new THREE.Vector3(-3.65,2.25,3.13)
+  camera.position.copy(controls.target).addScaledVector(eye,Math.max(1,(drive ? 0.79:.93)/camera.aspect))
+  controls.update()
+}
 function inspect() {
   if(props.showcase){closeUp=true;resize()}
   const cfg=selectedLayout();
   if(!cfg) return;
   if (!props.gateway) store.autoCruise=false;
   if(selectedId.value==="odor_system")return inspectGas()
+  if(["coarse_screen","fine_screen"].includes(selectedId.value))return inspectScreen()
   const [x,,z]=cfg.position, [w,h,d]=cfg.size;
   controls.target.set(x,h*.86,z);
   const tank=cfg.structure.includes("tank");
@@ -822,7 +840,7 @@ function focusUnit() {
   updateLabels();
 }
 watch(() => store.focusRequest, count => { if (!props.gateway && count) focusUnit(); });
-defineExpose({ atProbe, inspectGas, inspectHeader, inspect, resetView, topView, birdView, focusUnit });
+defineExpose({ driveView, inspectScreen, atProbe, inspectGas, inspectHeader, inspect, resetView, topView, birdView, focusUnit });
 
 let glow:THREE.CanvasTexture|undefined
 function lightCampus(){

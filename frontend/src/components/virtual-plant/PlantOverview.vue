@@ -85,12 +85,14 @@ function reset(){
     <button :class="{warn:alarms}" @click="emit('tools',true)">示范告警　{{alarms}}　›</button>
   </div>
   <details v-if="near && store.selectedUnit" class="glass equipment-rail" :key="store.selectedUnitId">
-    <summary v-if="store.selectedUnitId==='odor_system'">集气设备说明</summary>
+    <summary v-if="['coarse_screen','fine_screen'].includes(store.selectedUnitId)">格栅结构示意</summary>
+    <summary v-else-if="store.selectedUnitId==='odor_system'">集气设备说明</summary>
     <summary v-else>示范设备　{{store.selectedUnit.equipment.length}} 台</summary>
     <div v-for="device in store.selectedUnit.equipment" :key="device.id">
       {{device.name}} <span :class="device.status">{{statuses[device.status]}}</span>
     </div>
-    <div v-if="!store.selectedUnit.equipment.length">{{store.selectedUnitId==='odor_system'?'集气设备为结构示意，未绑定设备状态':'此单元未配置设备'}}</div>
+    <div v-if="['coarse_screen','fine_screen'].includes(store.selectedUnitId)">{{scene?.driveView?'蓝色减速电机连接横向传动轴，未接入运行信号。':'倾斜栅条拦截杂物，间距仅示意。'}}</div>
+    <div v-else-if="!store.selectedUnit.equipment.length">{{store.selectedUnitId==='odor_system'?'集气设备为结构示意，未绑定设备状态':'此单元未配置设备'}}</div>
   </details>
   <button v-if="!near" class="glass guide-open" @click="guide?.showModal()" aria-label="打开巡检导航">
     <span aria-hidden="true"><i v-for="s in stops" :key="s.id" :style="{height:s.value==null?'2px':(3+20*s.value/(peak||1))+'px',opacity:s.value == null ? 0.35 : 1}"/></span>
@@ -116,6 +118,7 @@ function reset(){
     <button @click="visit(1)">下一站 ›</button>
     <button v-if="['aerobic_tank','mbr_tank'].includes(store.selectedUnitId)" @click="scene?.inspectHeader()">管路特写</button>
     <button v-else-if="store.selectedUnitId==='odor_system'" @click="scene?.inspectGas(!scene?.atProbe)">{{scene?.atProbe?'设备全景':'采样口特写'}}</button>
+    <button v-else-if="['coarse_screen','fine_screen'].includes(store.selectedUnitId)" @click="scene?.inspectScreen(!scene?.driveView)">{{scene?.driveView?'栅面全景':'驱动特写'}}</button>
     <button v-else @click="scene?.inspect()">复位</button>
   </div>
   <div v-else class="glass dock">

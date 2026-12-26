@@ -230,3 +230,7 @@ ReplayEngine._equipment_changes 按整帧归并，_open_equipment 以单元和�
 ## 首页与预测复核
 
 PlantOverview.vue 通过 visit 复用原有近景。ForecastTrace.vue 由 BatchGas.vue 挂载并复用 locateSample。历史批次覆盖率、网关归档扣除、首页、除臭系统巡检为重点浏览器用例。保留原有路由与操作，改版时同时检查桌面和手机端。后续检查所有入口的权限可达性、真机帧率和现场使用反馈。
+
+## 格栅巡检验收
+
+打开厂区总览的巡检导航，进入粗格栅，展开格栅结构示意，切换驱动特写和栅面全景。前进两站进入细格栅，再返回全厂。检查手机视口能操作并可见未接入提示。交付目录 outputs 内有 rack 和 drive 两组截图及 station-97bb18e37abe-win310.zip。下一步应在同一设备上贯通异常记录、时间定位、趋势和复核记录，离线回放先验收，实厂映射待现场资料。
